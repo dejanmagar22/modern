@@ -1,0 +1,537 @@
+(() => {
+  'use strict';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n) => (n == null || n === '' ? '—' : (Number(n) > 0 ? '+' : '') + Number(n).toFixed(2));
+  const fmtAxis = (n) => (n == null ? '—' : n + '°');
+  const fmtAgeSex = (age, gender) => {
+    const a = (age != null && age !== '') ? `${age}y` : '';
+    const g = (gender === 'M' || gender === 'F') ? gender : '';
+    if (a && g) return `${a}/${g}`;
+    if (a) return a;
+    if (g) return g;
+    return '—';
+  };
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  let customers = [];
+  let current = null; // selected customer with prescriptions
+  let currentUser = null;
+
+  /* ---------- API ---------- */
+  async function api(url, method = 'GET', body) {
+    const res = await fetch(url, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 401 && !url.startsWith('/api/auth/login')) {
+      showLoginScreen();
+      throw new Error('Please sign in.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Request failed.');
+    return data;
+  }
+
+  function showAuthenticatedState() {
+    if (!currentUser) return;
+    $('#userName').textContent = currentUser.name || currentUser.username;
+    $('#userRole').textContent = `[${currentUser.role}]`;
+    $('#userBadge')?.classList.remove('hidden');
+    $('#logoutBtn')?.classList.remove('hidden');
+    $('#loginScreen')?.classList.add('hidden');
+    $('#portalMain')?.classList.remove('hidden');
+  }
+
+  function showLoginScreen() {
+    currentUser = null;
+    $('#userBadge')?.classList.add('hidden');
+    $('#logoutBtn')?.classList.add('hidden');
+    $('#loginScreen')?.classList.remove('hidden');
+    $('#portalMain')?.classList.add('hidden');
+  }
+
+  async function checkAuth() {
+    try {
+      const data = await api('/api/auth/me');
+      currentUser = data.user;
+      showAuthenticatedState();
+      await loadList();
+    } catch (_) {
+      showLoginScreen();
+    }
+  }
+
+  // Handle Login Submit
+  $('#loginForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#loginSubmitBtn');
+    const errBox = $('#loginError');
+    errBox.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'Verifying…';
+    try {
+      const username = $('#login_user').value.trim();
+      const password = $('#login_pass').value;
+      const data = await api('/api/auth/login', 'POST', { username, password });
+      currentUser = data.user;
+      showAuthenticatedState();
+      toast(`Signed in as ${currentUser.name || currentUser.username}`);
+      await loadList();
+    } catch (err) {
+      errBox.textContent = err.message || 'Invalid username or password.';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sign In →';
+    }
+  });
+
+  // Handle Logout
+  $('#logoutBtn')?.addEventListener('click', async () => {
+    try {
+      await api('/api/auth/logout', 'POST');
+    } catch (_) {}
+    showLoginScreen();
+    $('#login_pass').value = '';
+    toast('Signed out successfully.');
+  });
+
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.classList.remove('translate-y-24', 'opacity-0');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.add('translate-y-24', 'opacity-0'), 3000);
+  }
+
+  /* ---------- customer list ---------- */
+  async function loadList() {
+    const q = $('#search').value.trim();
+    customers = await api('/api/customers?q=' + encodeURIComponent(q));
+    $('#listMeta').textContent = `${customers.length} customer${customers.length === 1 ? '' : 's'}`;
+    $('#customerList').innerHTML = customers.length
+      ? customers.map((c, idx) => {
+        const tag = fmtAgeSex(c.age, c.gender);
+        const sn = idx + 1;
+        return `
+        <li>
+          <button data-id="${c.id}" class="w-full text-left px-4 py-3.5 hover:bg-stone-50 transition-colors ${current && current.id === c.id ? 'bg-stone-100' : ''}">
+            <div class="flex items-baseline justify-between gap-3">
+              <span class="text-sm font-medium truncate"><span class="text-stone-400 font-normal mr-1.5">${sn}.</span>${esc(c.name)}</span>
+              <span class="text-[10px] tracking-[0.1em] text-stone-400 shrink-0">${esc(c.code)}</span>
+            </div>
+            <div class="text-xs text-stone-500 mt-0.5">${tag !== '—' ? `<span class="font-medium text-stone-800">${tag}</span> · ` : ''}${esc(c.mobile)}</div>
+            <div class="text-[11px] text-stone-400 mt-0.5">${c.last_visit ? 'Last exam ' + esc(c.last_visit) : 'No exams yet'} · ${c.rx_count} Rx</div>
+          </button>
+        </li>`;
+      }).join('')
+      : '<li class="p-8 text-center text-sm text-stone-400">No customers found.</li>';
+  }
+
+  async function select(id) {
+    current = await api('/api/customers/' + id);
+    renderDetail();
+    loadList();
+  }
+
+  /* ---------- detail ---------- */
+  function rxTable(r) {
+    return `
+      <table class="w-full text-sm text-center border border-stone-200">
+        <thead class="bg-stone-50 text-[10px] tracking-[0.12em] uppercase text-stone-500">
+          <tr><th class="p-2 text-left w-16"></th><th class="p-2">SPH</th><th class="p-2">CYL</th><th class="p-2">AXIS</th><th class="p-2">ADD</th></tr>
+        </thead>
+        <tbody class="tabular-nums">
+          <tr class="border-t border-stone-100"><th class="p-2 text-left font-semibold">OD</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td></tr>
+          <tr class="border-t border-stone-100"><th class="p-2 text-left font-semibold">OS</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td></tr>
+        </tbody>
+      </table>`;
+  }
+
+  function renderDetail() {
+    const c = current;
+    if (!c) {
+      $('#detail').innerHTML = '<div class="p-10 text-center text-sm text-stone-400">Select a customer, or add a new one.</div>';
+      return;
+    }
+    const snIndex = customers.findIndex((x) => x.id === c.id);
+    const snPrefix = snIndex !== -1 ? `<span class="text-stone-400 font-light mr-2">${snIndex + 1}.</span>` : '';
+    $('#detail').innerHTML = `
+      <div class="p-6 border-b border-stone-200">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <span class="text-[10px] font-semibold tracking-[0.16em] uppercase text-gold">${esc(c.code)}</span>
+            <h2 class="text-2xl font-light mt-1">${snPrefix}${esc(c.name)}</h2>
+          </div>
+          <div class="flex gap-2">
+            <button data-act="edit-customer" class="btn btn-line">Edit</button>
+            <button data-act="delete-customer" class="btn btn-danger">Delete</button>
+          </div>
+        </div>
+        <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5 text-sm">
+          <div><dt class="lbl">Age / Sex</dt><dd class="font-medium text-stone-900">${fmtAgeSex(c.age, c.gender)}${c.gender ? `<span class="text-xs font-normal text-stone-500 ml-1">(${c.gender === 'M' ? 'Male' : 'Female'})</span>` : ''}</dd></div>
+          <div><dt class="lbl">Mobile</dt><dd>${esc(c.mobile)}</dd></div>
+          <div><dt class="lbl">Email</dt><dd class="break-all">${esc(c.email) || '—'}</dd></div>
+          <div><dt class="lbl">Registered</dt><dd>${esc(String(c.created_at || '').slice(0, 10))}</dd></div>
+          <div class="col-span-2 sm:col-span-4"><dt class="lbl">Address</dt><dd>${esc(c.address) || '—'}</dd></div>
+        </dl>
+      </div>
+      <div class="p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm font-semibold tracking-[0.12em] uppercase">Prescription history</h3>
+          <button data-act="new-rx" class="btn btn-dark">+ New prescription</button>
+        </div>
+        <div class="space-y-5">
+          ${c.prescriptions.length ? c.prescriptions.map((r, i) => `
+            <article class="border border-stone-200 p-4" data-rx="${r.id}">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div class="text-sm"><span class="font-medium">${esc(r.visit_date)}</span>
+                  ${i === 0 ? '<span class="ml-2 text-[9px] font-bold tracking-[0.14em] uppercase bg-stone-900 text-white px-2 py-0.5">Latest</span>' : ''}
+                  <span class="text-stone-500"> · ${esc(r.doctor) || 'Doctor not set'}</span></div>
+                <div class="flex gap-3 text-[10px] font-semibold tracking-[0.1em] uppercase">
+                  <button data-act="print-rx" class="text-stone-700 hover:text-gold">Print</button>
+                  <button data-act="edit-rx" class="text-stone-700 hover:text-gold">Edit</button>
+                  <button data-act="delete-rx" class="text-red-700 hover:text-red-900">Delete</button>
+                </div>
+              </div>
+              ${rxTable(r)}
+              <p class="text-xs text-stone-500 mt-3">PD: <b class="text-stone-800">${r.pd == null ? '—' : r.pd + ' mm'}</b>${r.notes ? ' · ' + esc(r.notes) : ''}</p>
+            </article>`).join('')
+            : '<p class="text-sm text-stone-400 text-center py-6">No prescriptions recorded yet.</p>'}
+        </div>
+      </div>`;
+  }
+
+  /* ---------- modals ---------- */
+  const openModal = (m) => { m.classList.remove('hidden'); m.classList.add('flex'); };
+  const closeModal = (m) => { m.classList.add('hidden'); m.classList.remove('flex'); };
+
+  function fillSelects() {
+    const build = (min, max, blank) => {
+      const o = [`<option value="">${blank}</option>`];
+      for (let v = max; v >= min - 1e-9; v -= 0.25) {
+        const n = Math.round(v * 100) / 100;
+        o.push(`<option value="${n}">${n === 0 ? '0.00 (PL)' : (n > 0 ? '+' : '') + n.toFixed(2)}</option>`);
+      }
+      return o.join('');
+    };
+    document.querySelectorAll('#rxForm select').forEach((s) => {
+      const k = s.dataset.kind;
+      if (k === 'sph') s.innerHTML = build(-20, 20, '—');
+      if (k === 'cyl') s.innerHTML = build(-6, 6, '—');
+      if (k === 'add') {
+        const o = ['<option value="">—</option>'];
+        for (let v = 0.75; v <= 4 + 1e-9; v += 0.25) o.push(`<option value="${v}">+${v.toFixed(2)}</option>`);
+        s.innerHTML = o.join('');
+      }
+    });
+  }
+
+  function formData(form) {
+    const o = {};
+    new FormData(form).forEach((v, k) => { o[k] = v; });
+    return o;
+  }
+
+  function setGender(val) {
+    const clean = (val === 'M' || val === 'F') ? val : '';
+    const hidden = $('#c_gender');
+    if (hidden) hidden.value = clean;
+    document.querySelectorAll('.gender-pill').forEach((btn) => {
+      const active = btn.dataset.val === clean;
+      btn.classList.toggle('bg-stone-900', active);
+      btn.classList.toggle('text-white', active);
+      btn.classList.toggle('hover:text-white', active);
+      btn.classList.toggle('text-stone-600', !active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    updateAgeSexUI();
+  }
+
+  function updateAgeSexUI() {
+    const age = $('#c_age') ? $('#c_age').value.trim() : '';
+    const gender = $('#c_gender') ? $('#c_gender').value : '';
+    const tag = (age !== '' || gender !== '') ? fmtAgeSex(age, gender) : '';
+    const badge = $('#c_age_sex_tag');
+    if (badge) {
+      if (tag && tag !== '—') {
+        badge.textContent = tag;
+        badge.classList.remove('hidden');
+      } else {
+        badge.textContent = '';
+        badge.classList.add('hidden');
+      }
+    }
+  }
+
+  function openCustomerForm(c) {
+    const f = $('#customerForm');
+    f.reset();
+    f.id.value = c ? c.id : '';
+    if (c) {
+      ['name', 'age', 'mobile', 'email', 'address'].forEach((k) => { f[k].value = c[k] ?? ''; });
+      setGender(c.gender ?? '');
+    } else {
+      setGender('');
+    }
+    $('#customerFormTitle').textContent = c ? 'Edit customer' : 'New customer';
+    f.querySelector('.formError').textContent = '';
+    updateAgeSexUI();
+    openModal($('#customerModal'));
+    setTimeout(() => {
+      f.name.focus();
+      if (f.name.value) f.name.select();
+    }, 60);
+  }
+
+  function openRxForm(r) {
+    const f = $('#rxForm');
+    f.reset();
+    f.id.value = r ? r.id : '';
+    f.visit_date.value = r ? r.visit_date : today();
+    if (r) ['doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'pd', 'notes']
+      .forEach((k) => { f[k].value = r[k] ?? ''; });
+    $('#rxFormTitle').textContent = r ? 'Edit prescription' : 'New prescription';
+    f.querySelector('.formError').textContent = '';
+    openModal($('#rxModal'));
+    setTimeout(() => {
+      const target = f.visit_date.value ? f.doctor : f.visit_date;
+      target.focus();
+      if (typeof target.select === 'function' && target.value) target.select();
+    }, 60);
+  }
+
+  /* ---------- print card ---------- */
+  function printRx(r) {
+    const c = current;
+    const snIndex = customers.findIndex((x) => x.id === c.id);
+    const snPrefix = snIndex !== -1 ? `${snIndex + 1}. ` : '';
+    $('#rxCard').innerHTML = `
+      <div style="font-family:Inter,sans-serif;max-width:640px;margin:0 auto;padding:32px;color:#111">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #111;padding-bottom:12px">
+          <div style="font-size:18px;letter-spacing:.14em;font-weight:500">MODERN OPTICAL</div>
+          <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase">Eyeglass prescription</div>
+        </div>
+        <table style="width:100%;font-size:13px;margin:18px 0;border-collapse:collapse">
+          <tr><td style="padding:3px 0;color:#666;width:90px">Patient</td><td><b>${snPrefix}${esc(c.name)}</b></td><td style="color:#666;width:90px">ID</td><td>${esc(c.code)}</td></tr>
+          <tr><td style="padding:3px 0;color:#666">Age / Sex</td><td><b>${fmtAgeSex(c.age, c.gender)}</b></td><td style="color:#666">Mobile</td><td>${esc(c.mobile)}</td></tr>
+          <tr><td style="padding:3px 0;color:#666">Exam date</td><td>${esc(r.visit_date)}</td><td style="color:#666">Doctor</td><td>${esc(r.doctor) || '—'}</td></tr>
+          <tr><td style="padding:3px 0;color:#666;vertical-align:top">Address</td><td colspan="3">${esc(c.address) || '—'}</td></tr>
+        </table>
+        <table style="width:100%;text-align:center;font-size:15px;border-collapse:collapse;border:1px solid #111">
+          <thead><tr style="background:#eee;font-size:11px;letter-spacing:.12em"><th style="padding:8px;text-align:left"></th><th>SPH</th><th>CYL</th><th>AXIS</th><th>ADD</th></tr></thead>
+          <tbody>
+            <tr style="border-top:1px solid #111"><th style="padding:10px;text-align:left">OD (Right)</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td></tr>
+            <tr style="border-top:1px solid #111"><th style="padding:10px;text-align:left">OS (Left)</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:13px;margin-top:14px">PD: <b>${r.pd == null ? '—' : r.pd + ' mm'}</b></p>
+        ${r.notes ? `<p style="font-size:13px">Notes: ${esc(r.notes)}</p>` : ''}
+        <p style="font-size:11px;color:#666;margin-top:40px;border-top:1px solid #ccc;padding-top:8px">OD = right eye · OS = left eye · Valid for 12 months from exam date.</p>
+      </div>`;
+    window.print();
+  }
+
+  /* ---------- events ---------- */
+  $('#search').addEventListener('input', () => { clearTimeout($('#search')._t); $('#search')._t = setTimeout(loadList, 200); });
+  $('#newCustomerBtn').addEventListener('click', () => openCustomerForm(null));
+  $('#customerList').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-id]');
+    if (b) select(b.dataset.id);
+  });
+
+  document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closeModal(b.closest('[id$="Modal"]'))));
+  document.querySelectorAll('[id$="Modal"]').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) closeModal(m); }));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('[id$="Modal"]').forEach(closeModal); });
+
+  $('#customerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target, data = formData(f), err = f.querySelector('.formError');
+    const isNew = !data.id;
+    try {
+      const saved = data.id
+        ? await api('/api/customers/' + data.id, 'PUT', data)
+        : await api('/api/customers', 'POST', data);
+      closeModal($('#customerModal'));
+      toast(isNew ? 'Customer saved · Opening prescription' : 'Customer updated · Opening prescription');
+      await select(saved.id);
+      // Directly navigate to prescription section
+      setTimeout(() => openRxForm(null), 120);
+    } catch (ex) { err.textContent = ex.message; }
+  });
+
+  $('#copyOD').addEventListener('click', () => {
+    const f = $('#rxForm');
+    ['sph', 'cyl', 'axis', 'add'].forEach((k) => { f['os_' + k].value = f['od_' + k].value; });
+  });
+
+  $('#rxForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target, data = formData(f), err = f.querySelector('.formError');
+    try {
+      if (data.id) await api('/api/prescriptions/' + data.id, 'PUT', data);
+      else await api(`/api/customers/${current.id}/prescriptions`, 'POST', data);
+      closeModal($('#rxModal'));
+      toast('Prescription saved');
+      await select(current.id);
+    } catch (ex) { err.textContent = ex.message; }
+  });
+
+  $('#detail').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b || !current) return;
+    const art = b.closest('[data-rx]');
+    const rx = art ? current.prescriptions.find((r) => r.id === Number(art.dataset.rx)) : null;
+    try {
+      switch (b.dataset.act) {
+        case 'edit-customer': openCustomerForm(current); break;
+        case 'delete-customer':
+          if (confirm(`Delete ${current.name} and all their prescriptions? This cannot be undone.`)) {
+            await api('/api/customers/' + current.id, 'DELETE');
+            current = null; renderDetail(); await loadList(); toast('Customer deleted');
+          }
+          break;
+        case 'new-rx': openRxForm(null); break;
+        case 'edit-rx': openRxForm(rx); break;
+        case 'print-rx': printRx(rx); break;
+        case 'delete-rx':
+          if (confirm('Delete this prescription?')) {
+            await api('/api/prescriptions/' + rx.id, 'DELETE');
+            toast('Prescription deleted'); await select(current.id);
+          }
+          break;
+      }
+    } catch (ex) { toast(ex.message); }
+  });
+
+  /* ---------- age & gender interactive handlers ---------- */
+  $('#c_age').addEventListener('input', updateAgeSexUI);
+  $('#c_age').addEventListener('keydown', (e) => {
+    if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      setGender('M');
+      $('#c_mobile').focus();
+      $('#c_mobile').select?.();
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      setGender('F');
+      $('#c_mobile').focus();
+      $('#c_mobile').select?.();
+    }
+  });
+
+  $('#genderGroup').addEventListener('click', (e) => {
+    const btn = e.target.closest('.gender-pill');
+    if (!btn) return;
+    const currentVal = $('#c_gender').value;
+    const newVal = btn.dataset.val;
+    setGender(currentVal === newVal ? '' : newVal);
+  });
+
+  $('#genderGroup').addEventListener('keydown', (e) => {
+    if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      setGender('M');
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      setGender('F');
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setGender('M');
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setGender('F');
+    }
+  });
+
+  /* ---------- Enter-key serial focus navigation ---------- */
+  function enableEnterNavigation(form, selectors) {
+    form.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+
+      // Allow multiline text in textarea when Shift is held
+      if (e.target.tagName === 'TEXTAREA' && e.shiftKey) return;
+
+      // Ctrl+Enter or Cmd+Enter submits the form immediately from any field
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        if (typeof form.requestSubmit === 'function') {
+          form.requestSubmit();
+        } else {
+          form.dispatchEvent(new Event('submit', { cancelable: true }));
+        }
+        return;
+      }
+
+      const elements = selectors
+        .map((s) => form.querySelector(s))
+        .filter((el) => el && !el.disabled && el.offsetParent !== null);
+
+      const matchedTarget = elements.find((el) => el === e.target || el.contains(e.target));
+      const idx = elements.indexOf(matchedTarget);
+      if (idx === -1) return;
+
+      // Shift+Enter on non-textarea fields moves backwards
+      if (e.shiftKey && e.target.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        const prev = elements[idx - 1];
+        if (prev) {
+          prev.focus();
+          if (typeof prev.select === 'function' && prev.tagName !== 'BUTTON') {
+            prev.select();
+          }
+        }
+        return;
+      }
+
+      // Plain Enter moves forward to the next field in sequence
+      e.preventDefault();
+      const next = elements[idx + 1];
+      if (next) {
+        next.focus();
+        if (typeof next.select === 'function' && next.tagName !== 'BUTTON') {
+          next.select();
+        }
+      } else {
+        // Last field in sequence: automatically submit form
+        if (typeof form.requestSubmit === 'function') {
+          form.requestSubmit();
+        } else {
+          form.dispatchEvent(new Event('submit', { cancelable: true }));
+        }
+      }
+    });
+  }
+
+  // Setup Enter key navigation for customer form: Name -> Age -> Gender -> Mobile -> Email -> Address -> (auto submit)
+  enableEnterNavigation($('#customerForm'), [
+    '#c_name',
+    '#c_age',
+    '#genderGroup',
+    '#c_mobile',
+    '#c_email',
+    '#c_address',
+  ]);
+
+  // Setup Enter key navigation for prescription form
+  enableEnterNavigation($('#rxForm'), [
+    '#r_date',
+    '#r_doc',
+    '[name="od_sph"]',
+    '[name="od_cyl"]',
+    '[name="od_axis"]',
+    '[name="od_add"]',
+    '[name="os_sph"]',
+    '[name="os_cyl"]',
+    '[name="os_axis"]',
+    '[name="os_add"]',
+    '#r_pd',
+    '#r_notes',
+    'button[type="submit"]',
+  ]);
+
+  fillSelects();
+  checkAuth();
+})();

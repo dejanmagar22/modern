@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Local databases & persistent storage
+data/
+*.db
+*.db-journal
+
+# Environment variables & local secrets
+.env
+.env.local
+.env.*.local
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

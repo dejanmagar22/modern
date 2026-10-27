@@ -1,0 +1,610 @@
+/**
+ * Modern Optical — customer & prescription server.
+ * Zero npm dependencies: uses Node's built-in `node:sqlite` (Node 22.5+).
+ * Run:  node server.js     (then open http://localhost:8080)
+ * Data is stored in ./data/optical.db  (back this file up regularly).
+ */
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+/* ---------- Environment & Configuration ---------- */
+try {
+  if (typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile();
+  }
+} catch (_) {}
+
+let supabaseConfig = null;
+try {
+  supabaseConfig = require('./supabase_config.js');
+} catch (_) {}
+
+const SUPABASE_URL = process.env.SUPABASE_URL || (supabaseConfig && supabaseConfig.SUPABASE_URL);
+const SUPABASE_KEY = process.env.SUPABASE_KEY || (supabaseConfig && supabaseConfig.SUPABASE_KEY);
+const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_KEY);
+
+if (USE_SUPABASE) {
+  console.log(`[Database] Connected to Supabase Cloud: ${SUPABASE_URL}`);
+} else {
+  console.log('[Database] Using Local SQLite.');
+}
+
+async function sbFetch(endpoint, options = {}) {
+  const url = `${SUPABASE_URL}/rest/v1${endpoint}`;
+  const headers = {
+    'apikey': SUPABASE_KEY,
+    'Authorization': `Bearer ${SUPABASE_KEY}`,
+    'Content-Type': 'application/json',
+    ...(options.headers || {})
+  };
+  const res = await fetch(url, { ...options, headers });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new HttpError(res.status, err.message || 'Supabase request error.');
+  }
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+const IS_PROD = process.env.NODE_ENV === 'production';
+const PORT = Number(process.env.PORT) || 8080;
+// In production or containers, bind to 0.0.0.0 so reverse proxies and cloud hosts can route traffic.
+const HOST = process.env.HOST || (IS_PROD ? '0.0.0.0' : '127.0.0.1');
+const ROOT = __dirname;
+const DB_DIR = path.join(ROOT, 'data');
+fs.mkdirSync(DB_DIR, { recursive: true });
+
+/* ---------- Rate Limiting for Login ---------- */
+const loginAttempts = new Map();
+function getClientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded) return forwarded.split(',')[0].trim();
+  return req.socket?.remoteAddress || 'unknown';
+}
+function checkLoginRateLimit(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip) || { count: 0, resetAt: now + 5 * 60 * 1000 };
+  if (now > entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + 5 * 60 * 1000;
+  }
+  if (entry.count >= 10) {
+    const retryAfter = Math.ceil((entry.resetAt - now) / 1000);
+    throw new HttpError(429, `Too many failed login attempts. Please retry in ${retryAfter}s.`);
+  }
+  loginAttempts.set(ip, entry);
+}
+function recordFailedLogin(ip) {
+  const entry = loginAttempts.get(ip) || { count: 0, resetAt: Date.now() + 5 * 60 * 1000 };
+  entry.count += 1;
+  loginAttempts.set(ip, entry);
+}
+function resetLoginAttempts(ip) {
+  loginAttempts.delete(ip);
+}
+
+const db = new DatabaseSync(path.join(DB_DIR, 'optical.db'));
+db.exec(`
+  PRAGMA foreign_keys = ON;
+  CREATE TABLE IF NOT EXISTS customers (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    age        INTEGER,
+    gender     TEXT,
+    mobile     TEXT NOT NULL,
+    email      TEXT,
+    address    TEXT,
+    created_at TEXT NOT NULL DEFAULT (date('now'))
+  );
+  CREATE TABLE IF NOT EXISTS prescriptions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    visit_date  TEXT NOT NULL,
+    doctor      TEXT,
+    od_sph REAL, od_cyl REAL, od_axis INTEGER, od_add REAL,
+    os_sph REAL, os_cyl REAL, os_axis INTEGER, os_add REAL,
+    pd          REAL,
+    notes       TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_rx_customer ON prescriptions(customer_id);
+  CREATE INDEX IF NOT EXISTS idx_customers_mobile ON customers(mobile);
+
+  CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'staff',
+    name          TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token         TEXT PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
+`);
+
+// Safe migration for existing SQLite databases
+try {
+  db.exec('ALTER TABLE customers ADD COLUMN gender TEXT;');
+} catch (_) {
+  // column already exists
+}
+
+/* ---------- authentication helpers ---------- */
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+function verifyPassword(password, combined) {
+  if (!combined || !combined.includes(':')) return false;
+  const [salt, hash] = combined.split(':');
+  const candidate = crypto.scryptSync(password, salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(candidate, 'hex'));
+}
+
+// Seed default accounts if table is empty
+try {
+  const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
+  if (userCount === 0) {
+    const insertUser = db.prepare('INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)');
+    insertUser.run('admin', hashPassword('modern2026'), 'owner', 'Store Owner');
+    insertUser.run('staff', hashPassword('staff123'), 'staff', 'Clinic Staff');
+    console.log('Seeded default staff & owner accounts.');
+  }
+} catch (e) {
+  console.error('Error seeding default users:', e);
+}
+
+function parseCookies(req) {
+  const list = {};
+  const rc = req.headers.cookie;
+  if (rc) {
+    for (const cookie of rc.split(';')) {
+      const idx = cookie.indexOf('=');
+      if (idx > -1) {
+        list[cookie.slice(0, idx).trim()] = decodeURIComponent(cookie.slice(idx + 1).trim());
+      }
+    }
+  }
+  return list;
+}
+
+function getSessionUser(req) {
+  const cookies = parseCookies(req);
+  let token = cookies['mo_session'];
+  if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+    token = req.headers.authorization.slice(7).trim();
+  }
+  if (!token) return null;
+  const now = Date.now();
+  const session = db.prepare(`
+    SELECT s.token, u.id, u.username, u.role, u.name
+    FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token = ? AND s.expires_at > ?
+  `).get(token, now);
+  return session || null;
+}
+
+/* ---------- helpers ---------- */
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const str = (v, max = 300) => (v == null ? '' : String(v).trim().slice(0, max));
+const numOrNull = (v) => (v === '' || v == null ? null : Number(v));
+
+function customerCode(id) {
+  return `MO-${new Date().getFullYear()}-${String(id).padStart(4, '0')}`;
+}
+function withCode(row) { return row ? { ...row, code: customerCode(row.id) } : row; }
+
+function cleanCustomer(b) {
+  const name = str(b.name, 120), mobile = str(b.mobile, 30);
+  if (!name) throw new HttpError(400, 'Name is required.');
+  if (!/^[+\d][\d\s()\-]{5,}$/.test(mobile)) throw new HttpError(400, 'A valid mobile number is required.');
+  const age = numOrNull(b.age);
+  if (age !== null && (!Number.isInteger(age) || age < 0 || age > 120)) throw new HttpError(400, 'Age must be 0–120.');
+  let gender = str(b.gender, 10).toUpperCase();
+  if (gender !== 'M' && gender !== 'F') gender = null;
+  return { name, age, gender, mobile, email: str(b.email, 120), address: str(b.address, 400) };
+}
+
+function cleanPower(v, label, min, max, step) {
+  const n = numOrNull(v);
+  if (n === null) return null;
+  if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, `${label} must be between ${min} and ${max}.`);
+  if (Math.abs(n / step - Math.round(n / step)) > 1e-9) throw new HttpError(400, `${label} must be in ${step} steps.`);
+  return n;
+}
+function cleanAxis(v, cyl, label) {
+  const n = numOrNull(v);
+  if (n === null) {
+    if (cyl) throw new HttpError(400, `${label} axis is required when cylinder is set.`);
+    return null;
+  }
+  if (!Number.isInteger(n) || n < 1 || n > 180) throw new HttpError(400, `${label} axis must be a whole number 1–180.`);
+  return n;
+}
+function cleanRx(b) {
+  const date = str(b.visit_date, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Visit date is required.');
+  const out = { visit_date: date, doctor: str(b.doctor, 120), notes: str(b.notes, 1000) };
+  for (const eye of ['od', 'os']) {
+    const L = eye.toUpperCase();
+    out[`${eye}_sph`] = cleanPower(b[`${eye}_sph`], `${L} SPH`, -20, 20, 0.25);
+    out[`${eye}_cyl`] = cleanPower(b[`${eye}_cyl`], `${L} CYL`, -10, 10, 0.25);
+    out[`${eye}_axis`] = cleanAxis(b[`${eye}_axis`], out[`${eye}_cyl`], L);
+    out[`${eye}_add`] = cleanPower(b[`${eye}_add`], `${L} ADD`, 0, 4, 0.25);
+  }
+  out.pd = cleanPower(b.pd, 'PD', 40, 90, 0.5);
+  return out;
+}
+
+/* ---------- API routes ---------- */
+const RX_COLS = ['visit_date', 'doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'pd', 'notes'];
+
+function csvCell(v) {
+  const s = v == null ? '' : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+async function api(req, res, url) {
+  const parts = url.pathname.split('/').filter(Boolean).slice(1); // drop "api"
+  const method = req.method;
+  const body = ['POST', 'PUT'].includes(method) ? await readJson(req) : {};
+
+  /* --- System Health Check Route --- */
+  if (parts[0] === 'health' && method === 'GET') {
+    return send(res, 200, {
+      status: 'ok',
+      uptime: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+      database: USE_SUPABASE ? 'supabase' : 'sqlite',
+      version: '1.0.0'
+    });
+  }
+
+  /* --- Public Authentication Routes --- */
+  if (parts[0] === 'auth' && parts[1] === 'login' && method === 'POST') {
+    const clientIp = getClientIp(req);
+    checkLoginRateLimit(clientIp);
+
+    const username = str(body.username, 50);
+    const password = str(body.password, 100);
+    if (!username || !password) throw new HttpError(400, 'Username and password are required.');
+
+    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      recordFailedLogin(clientIp);
+      throw new HttpError(401, 'Invalid username or password.');
+    }
+
+    resetLoginAttempts(clientIp);
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const now = Date.now();
+    const expiresAt = now + 7 * 86400 * 1000; // 7 days
+    db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(token, user.id, now, expiresAt);
+
+    const isSecure = IS_PROD || req.headers['x-forwarded-proto'] === 'https';
+    res.setHeader('Set-Cookie', `mo_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 86400}${isSecure ? '; Secure' : ''}`);
+    return send(res, 200, {
+      user: { id: user.id, username: user.username, role: user.role, name: user.name }
+    });
+  }
+
+  if (parts[0] === 'auth' && parts[1] === 'logout' && method === 'POST') {
+    const cookies = parseCookies(req);
+    const token = cookies['mo_session'];
+    if (token) {
+      db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    }
+    const isSecure = IS_PROD || req.headers['x-forwarded-proto'] === 'https';
+    res.setHeader('Set-Cookie', `mo_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${isSecure ? '; Secure' : ''}`);
+    return send(res, 200, { ok: true });
+  }
+
+  if (parts[0] === 'auth' && parts[1] === 'me' && method === 'GET') {
+    const user = getSessionUser(req);
+    if (!user) throw new HttpError(401, 'Not authenticated.');
+    return send(res, 200, { user: { id: user.id, username: user.username, role: user.role, name: user.name } });
+  }
+
+  /* --- Protect All Remaining API Endpoints --- */
+  const currentUser = getSessionUser(req);
+  if (!currentUser) {
+    throw new HttpError(401, 'Unauthorized. Please sign in to staff portal.');
+  }
+
+  // GET /api/users (owner only)
+  if (parts[0] === 'users' && parts.length === 1 && method === 'GET') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const users = db.prepare('SELECT id, username, role, name, created_at FROM users ORDER BY id ASC').all();
+    return send(res, 200, users);
+  }
+  // POST /api/users (owner only)
+  if (parts[0] === 'users' && parts.length === 1 && method === 'POST') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const uName = str(body.username, 50);
+    const uPass = str(body.password, 100);
+    const uRole = body.role === 'owner' ? 'owner' : 'staff';
+    const fullName = str(body.name, 100) || uName;
+    if (!uName || !uPass) throw new HttpError(400, 'Username and password required.');
+    if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(uName)) {
+      throw new HttpError(400, 'Username already exists.');
+    }
+    const r = db.prepare('INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)').run(uName, hashPassword(uPass), uRole, fullName);
+    return send(res, 201, { id: r.lastInsertRowid, username: uName, role: uRole, name: fullName });
+  }
+
+  // GET /api/customers?q=
+  if (parts[0] === 'customers' && parts.length === 1 && method === 'GET') {
+    if (USE_SUPABASE) {
+      const q = str(url.searchParams.get('q'));
+      let endpoint = '/customers?select=*,prescriptions(id,visit_date)&order=id.desc&limit=500';
+      if (q) {
+        endpoint += `&or=(name.ilike.*${encodeURIComponent(q)}*,mobile.ilike.*${encodeURIComponent(q)}*,email.ilike.*${encodeURIComponent(q)}*,address.ilike.*${encodeURIComponent(q)}*)`;
+      }
+      const data = await sbFetch(endpoint);
+      const rows = (data || []).map((c) => {
+        const rxs = c.prescriptions || [];
+        const last_visit = rxs.length ? rxs.map((p) => p.visit_date).sort().reverse()[0] : null;
+        return withCode({
+          ...c,
+          last_visit,
+          rx_count: rxs.length
+        });
+      });
+      return send(res, 200, rows);
+    }
+    const q = `%${str(url.searchParams.get('q'))}%`;
+    const rows = db.prepare(`
+      SELECT c.*, (SELECT MAX(visit_date) FROM prescriptions p WHERE p.customer_id = c.id) AS last_visit,
+             (SELECT COUNT(*) FROM prescriptions p WHERE p.customer_id = c.id) AS rx_count
+      FROM customers c
+      WHERE c.name LIKE ?1 OR c.mobile LIKE ?1 OR c.email LIKE ?1 OR c.address LIKE ?1
+      ORDER BY c.id DESC LIMIT 500`).all(q);
+    return send(res, 200, rows.map(withCode));
+  }
+  // POST /api/customers
+  if (parts[0] === 'customers' && parts.length === 1 && method === 'POST') {
+    const c = cleanCustomer(body);
+    if (USE_SUPABASE) {
+      const inserted = await sbFetch('/customers', {
+        method: 'POST',
+        headers: { 'Prefer': 'return=representation' },
+        body: JSON.stringify(c)
+      });
+      return send(res, 201, withCode(inserted[0]));
+    }
+    const r = db.prepare('INSERT INTO customers (name, age, gender, mobile, email, address) VALUES (?,?,?,?,?,?)')
+      .run(c.name, c.age, c.gender, c.mobile, c.email, c.address);
+    return send(res, 201, withCode(db.prepare('SELECT * FROM customers WHERE id=?').get(r.lastInsertRowid)));
+  }
+  // /api/customers/:id
+  if (parts[0] === 'customers' && parts.length === 2) {
+    const id = Number(parts[1]);
+    if (USE_SUPABASE) {
+      if (method === 'GET') {
+        const custs = await sbFetch(`/customers?id=eq.${id}&select=*,prescriptions(*)`);
+        if (!custs || !custs.length) throw new HttpError(404, 'Customer not found.');
+        const cust = custs[0];
+        const rx = (cust.prescriptions || []).sort((a, b) => (b.visit_date > a.visit_date ? 1 : (b.id > a.id ? 1 : -1)));
+        return send(res, 200, { ...withCode(cust), prescriptions: rx });
+      }
+      if (method === 'PUT') {
+        const c = cleanCustomer(body);
+        const updated = await sbFetch(`/customers?id=eq.${id}`, {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=representation' },
+          body: JSON.stringify(c)
+        });
+        if (!updated || !updated.length) throw new HttpError(404, 'Customer not found.');
+        return send(res, 200, withCode(updated[0]));
+      }
+      if (method === 'DELETE') {
+        await sbFetch(`/customers?id=eq.${id}`, { method: 'DELETE' });
+        return send(res, 200, { ok: true });
+      }
+    }
+    const cust = db.prepare('SELECT * FROM customers WHERE id=?').get(id);
+    if (!cust) throw new HttpError(404, 'Customer not found.');
+    if (method === 'GET') {
+      const rx = db.prepare('SELECT * FROM prescriptions WHERE customer_id=? ORDER BY visit_date DESC, id DESC').all(id);
+      return send(res, 200, { ...withCode(cust), prescriptions: rx });
+    }
+    if (method === 'PUT') {
+      const c = cleanCustomer(body);
+      db.prepare('UPDATE customers SET name=?, age=?, gender=?, mobile=?, email=?, address=? WHERE id=?')
+        .run(c.name, c.age, c.gender, c.mobile, c.email, c.address, id);
+      return send(res, 200, withCode(db.prepare('SELECT * FROM customers WHERE id=?').get(id)));
+    }
+    if (method === 'DELETE') {
+      db.prepare('DELETE FROM customers WHERE id=?').run(id);
+      return send(res, 200, { ok: true });
+    }
+  }
+  // POST /api/customers/:id/prescriptions
+  if (parts[0] === 'customers' && parts[2] === 'prescriptions' && method === 'POST') {
+    const id = Number(parts[1]);
+    const rx = cleanRx(body);
+    if (USE_SUPABASE) {
+      const custs = await sbFetch(`/customers?id=eq.${id}&select=id`);
+      if (!custs || !custs.length) throw new HttpError(404, 'Customer not found.');
+      const inserted = await sbFetch('/prescriptions', {
+        method: 'POST',
+        headers: { 'Prefer': 'return=representation' },
+        body: JSON.stringify({ customer_id: id, ...rx })
+      });
+      return send(res, 201, inserted[0]);
+    }
+    if (!db.prepare('SELECT 1 FROM customers WHERE id=?').get(id)) throw new HttpError(404, 'Customer not found.');
+    const r = db.prepare(`INSERT INTO prescriptions (customer_id, ${RX_COLS.join(',')}) VALUES (?, ${RX_COLS.map(() => '?').join(',')})`)
+      .run(id, ...RX_COLS.map((k) => rx[k]));
+    return send(res, 201, db.prepare('SELECT * FROM prescriptions WHERE id=?').get(r.lastInsertRowid));
+  }
+  // PUT/DELETE /api/prescriptions/:id
+  if (parts[0] === 'prescriptions' && parts.length === 2) {
+    const id = Number(parts[1]);
+    if (USE_SUPABASE) {
+      if (method === 'PUT') {
+        const rx = cleanRx(body);
+        const updated = await sbFetch(`/prescriptions?id=eq.${id}`, {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=representation' },
+          body: JSON.stringify(rx)
+        });
+        if (!updated || !updated.length) throw new HttpError(404, 'Prescription not found.');
+        return send(res, 200, updated[0]);
+      }
+      if (method === 'DELETE') {
+        await sbFetch(`/prescriptions?id=eq.${id}`, { method: 'DELETE' });
+        return send(res, 200, { ok: true });
+      }
+    }
+    if (!db.prepare('SELECT 1 FROM prescriptions WHERE id=?').get(id)) throw new HttpError(404, 'Prescription not found.');
+    if (method === 'PUT') {
+      const rx = cleanRx(body);
+      db.prepare(`UPDATE prescriptions SET ${RX_COLS.map((k) => `${k}=?`).join(',')} WHERE id=?`)
+        .run(...RX_COLS.map((k) => rx[k]), id);
+      return send(res, 200, db.prepare('SELECT * FROM prescriptions WHERE id=?').get(id));
+    }
+    if (method === 'DELETE') {
+      db.prepare('DELETE FROM prescriptions WHERE id=?').run(id);
+      return send(res, 200, { ok: true });
+    }
+  }
+  // GET /api/export.csv
+  if (parts[0] === 'export.csv' && method === 'GET') {
+    let rows = [];
+    if (USE_SUPABASE) {
+      const data = await sbFetch('/customers?select=id,name,age,gender,mobile,email,address,prescriptions(*)&order=id.asc');
+      for (const c of (data || [])) {
+        const rxs = c.prescriptions && c.prescriptions.length ? c.prescriptions : [{}];
+        for (const p of rxs) {
+          rows.push({
+            cid: c.id,
+            name: c.name,
+            age: c.age,
+            gender: c.gender,
+            mobile: c.mobile,
+            email: c.email,
+            address: c.address,
+            ...p
+          });
+        }
+      }
+    } else {
+      rows = db.prepare(`
+        SELECT c.id AS cid, c.name, c.age, c.gender, c.mobile, c.email, c.address, p.*
+        FROM customers c LEFT JOIN prescriptions p ON p.customer_id = c.id
+        ORDER BY c.id, p.visit_date DESC`).all();
+    }
+    const head = ['Customer ID', 'Name', 'Age', 'Gender', 'Age/Sex', 'Mobile', 'Email', 'Address', ...RX_COLS];
+    const lines = [head.join(',')].concat(rows.map((r) => {
+      const ageSex = (r.age != null && r.age !== '') ? (r.gender ? `${r.age}y/${r.gender}` : `${r.age}y`) : (r.gender || '');
+      return [customerCode(r.cid), r.name, r.age, r.gender, ageSex, r.mobile, r.email, r.address, ...RX_COLS.map((k) => r[k])].map(csvCell).join(',');
+    }));
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="modern-optical-customers.csv"',
+    });
+    return res.end('\uFEFF' + lines.join('\r\n'));
+  }
+  throw new HttpError(404, 'Unknown API route.');
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (c) => { data += c; if (data.length > 1e6) { reject(new HttpError(413, 'Payload too large.')); req.destroy(); } });
+    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch { reject(new HttpError(400, 'Invalid JSON.')); } });
+  });
+}
+function send(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+
+/* ---------- static files ---------- */
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp',
+};
+const PUBLIC_FILES = new Set(['/index.html', '/portal.html', '/portal.js']);
+
+function serveStatic(res, pathname) {
+  if (pathname === '/') pathname = '/index.html';
+  const decoded = decodeURIComponent(pathname);
+  // Only expose the website files and the assets folder — never server.js or data/.
+  if (!PUBLIC_FILES.has(decoded) && !decoded.startsWith('/assets/')) {
+    res.writeHead(404); return res.end('Not found');
+  }
+  const file = path.join(ROOT, decoded);
+  if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end('Forbidden'); }
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404); return res.end('Not found'); }
+    const ext = path.extname(file).toLowerCase();
+    const isImage = ['.jpg', '.jpeg', '.png', '.webp', '.svg', '.ico'].includes(ext);
+    const cacheControl = isImage ? 'public, max-age=86400, stale-while-revalidate=604800' : 'no-cache';
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': cacheControl,
+    });
+    res.end(buf);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  // Production security headers
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+  const hostHeader = req.headers.host || `localhost:${PORT}`;
+  const url = new URL(req.url, `http://${hostHeader}`);
+  try {
+    if (url.pathname.startsWith('/api/')) await api(req, res, url);
+    else serveStatic(res, url.pathname);
+  } catch (e) {
+    const status = e.status || 500;
+    if (status === 500) console.error('[Server Error]', e);
+    if (!res.headersSent) send(res, status, { error: status === 500 ? 'Server error.' : e.message });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`\n==================================================`);
+  console.log(` Modern Optical Server`);
+  console.log(`--------------------------------------------------`);
+  console.log(` Environment:   ${IS_PROD ? 'Production' : 'Development'}`);
+  console.log(` Listening on:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+  console.log(` Staff portal:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/portal.html`);
+  console.log(` Health check:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/api/health`);
+  console.log(` Database:      ${USE_SUPABASE ? 'Supabase Cloud' : 'Local SQLite'}`);
+  console.log(`==================================================\n`);
+});
+
+// Graceful termination for Docker, Kubernetes, Render, Railway
+function gracefulShutdown(signal) {
+  console.log(`\nReceived ${signal}. Shutting down gracefully...`);
+  server.close(() => {
+    try { db.close(); } catch (_) {}
+    console.log('Server and database connections successfully closed.');
+    process.exit(0);
+  });
+  setTimeout(() => {
+    console.error('Forced shutdown due to timeout.');
+    process.exit(1);
+  }, 5000).unref();
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
