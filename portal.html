@@ -129,7 +129,7 @@
 
   <!-- Prescription modal -->
   <div id="rxModal" class="hidden fixed inset-0 z-40 bg-stone-950/60 backdrop-blur-sm items-center justify-center p-4">
-    <form id="rxForm" class="bg-white w-full max-w-2xl p-7 shadow-2xl max-h-[92vh] overflow-y-auto" novalidate>
+    <form id="rxForm" class="bg-white w-full max-w-3xl p-7 shadow-2xl max-h-[92vh] overflow-y-auto" novalidate>
       <h2 id="rxFormTitle" class="text-xl font-light mb-5">New prescription</h2>
       <input type="hidden" name="id">
       <div class="grid grid-cols-2 gap-3 mb-5">
@@ -138,22 +138,24 @@
       </div>
 
       <div class="border border-stone-200">
-        <div class="grid grid-cols-5 text-[10px] font-semibold tracking-[0.12em] uppercase text-stone-500 bg-stone-50 border-b border-stone-200">
-          <div class="p-2.5"></div><div class="p-2.5">SPH</div><div class="p-2.5">CYL</div><div class="p-2.5">AXIS</div><div class="p-2.5">ADD</div>
+        <div class="grid grid-cols-6 text-[10px] font-semibold tracking-[0.12em] uppercase text-stone-500 bg-stone-50 border-b border-stone-200">
+          <div class="p-2.5"></div><div class="p-2.5">SPH</div><div class="p-2.5">CYL</div><div class="p-2.5">AXIS</div><div class="p-2.5">ADD</div><div class="p-2.5">BCVA</div>
         </div>
-        <div class="grid grid-cols-5 items-center gap-2 p-2.5 border-b border-stone-100" id="rowOD">
+        <div class="grid grid-cols-6 items-center gap-2 p-2.5 border-b border-stone-100" id="rowOD">
           <div class="text-xs font-semibold">OD <span class="block font-normal text-[10px] text-stone-400">Right</span></div>
           <select class="inp" name="od_sph" data-kind="sph" aria-label="OD SPH"></select>
           <select class="inp" name="od_cyl" data-kind="cyl" aria-label="OD CYL"></select>
-          <input class="inp" name="od_axis" type="number" min="1" max="180" step="1" placeholder="1–180" aria-label="OD AXIS">
+          <input class="inp" name="od_axis" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="1–180°" aria-label="OD AXIS">
           <select class="inp" name="od_add" data-kind="add" aria-label="OD ADD"></select>
+          <select class="inp" name="od_va" data-kind="va" aria-label="OD BCVA"></select>
         </div>
-        <div class="grid grid-cols-5 items-center gap-2 p-2.5" id="rowOS">
+        <div class="grid grid-cols-6 items-center gap-2 p-2.5" id="rowOS">
           <div class="text-xs font-semibold">OS <span class="block font-normal text-[10px] text-stone-400">Left</span></div>
           <select class="inp" name="os_sph" data-kind="sph" aria-label="OS SPH"></select>
           <select class="inp" name="os_cyl" data-kind="cyl" aria-label="OS CYL"></select>
-          <input class="inp" name="os_axis" type="number" min="1" max="180" step="1" placeholder="1–180" aria-label="OS AXIS">
+          <input class="inp" name="os_axis" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="1–180°" aria-label="OS AXIS">
           <select class="inp" name="os_add" data-kind="add" aria-label="OS ADD"></select>
+          <select class="inp" name="os_va" data-kind="va" aria-label="OS BCVA"></select>
         </div>
       </div>
       <button type="button" id="copyOD" class="mt-2 text-[11px] font-semibold tracking-[0.08em] uppercase text-gold hover:text-stone-900">Copy OD → OS</button>

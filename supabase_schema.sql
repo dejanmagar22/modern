@@ -29,14 +29,20 @@ CREATE TABLE IF NOT EXISTS public.prescriptions (
     od_cyl NUMERIC(4,2),
     od_axis INTEGER,
     od_add NUMERIC(4,2),
+    od_va TEXT,
     os_sph NUMERIC(4,2),
     os_cyl NUMERIC(4,2),
     os_axis INTEGER,
     os_add NUMERIC(4,2),
+    os_va TEXT,
     pd NUMERIC(4,1),
     notes TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+-- Safe migrations if table already exists in Supabase
+ALTER TABLE public.prescriptions ADD COLUMN IF NOT EXISTS od_va TEXT;
+ALTER TABLE public.prescriptions ADD COLUMN IF NOT EXISTS os_va TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_prescriptions_customer ON public.prescriptions(customer_id);
 

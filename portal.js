@@ -141,11 +141,11 @@
     return `
       <table class="w-full text-sm text-center border border-stone-200">
         <thead class="bg-stone-50 text-[10px] tracking-[0.12em] uppercase text-stone-500">
-          <tr><th class="p-2 text-left w-16"></th><th class="p-2">SPH</th><th class="p-2">CYL</th><th class="p-2">AXIS</th><th class="p-2">ADD</th></tr>
+          <tr><th class="p-2 text-left w-16"></th><th class="p-2">SPH</th><th class="p-2">CYL</th><th class="p-2">AXIS</th><th class="p-2">ADD</th><th class="p-2">BCVA</th></tr>
         </thead>
         <tbody class="tabular-nums">
-          <tr class="border-t border-stone-100"><th class="p-2 text-left font-semibold">OD</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td></tr>
-          <tr class="border-t border-stone-100"><th class="p-2 text-left font-semibold">OS</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td></tr>
+          <tr class="border-t border-stone-100"><th class="p-2 text-left font-semibold">OD</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td><td class="font-medium text-stone-800">${esc(r.od_va) || '—'}</td></tr>
+          <tr class="border-t border-stone-100"><th class="p-2 text-left font-semibold">OS</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td><td class="font-medium text-stone-800">${esc(r.os_va) || '—'}</td></tr>
         </tbody>
       </table>`;
   }
@@ -193,6 +193,13 @@
     }
     const pa = numOrNull(r.pd), pb = numOrNull(prev.pd);
     if (pa !== pb) out.push(`PD: ${pb == null ? '—' : pb} → ${pa == null ? '—' : pa} mm`);
+    for (const [eye, L] of [['od', 'OD'], ['os', 'OS']]) {
+      const va1 = r[`${eye}_va`] || '';
+      const va0 = prev[`${eye}_va`] || '';
+      if (va1 !== va0 && (va1 || va0)) {
+        out.push(`${L} BCVA: ${va0 || '—'} → ${va1 || '—'}`);
+      }
+    }
     return out;
   }
   function rxDelta(r, prev) {
@@ -284,13 +291,36 @@
         for (let v = 0.75; v <= 4 + 1e-9; v += 0.25) o.push(`<option value="${v}">+${v.toFixed(2)}</option>`);
         s.innerHTML = o.join('');
       }
+      if (k === 'va') {
+        const vaList = ['—', '6/6', '6/6 (p)', '6/9', '6/9 (p)', '6/12', '6/18', '6/24', '6/36', '6/60', '< 6/60', 'CF', 'HM', 'PL', 'NPL'];
+        s.innerHTML = vaList.map((v) => `<option value="${v === '—' ? '' : v}">${v}</option>`).join('');
+      }
     });
   }
 
   function formData(form) {
     const o = {};
-    new FormData(form).forEach((v, k) => { o[k] = v; });
+    new FormData(form).forEach((v, k) => { o[k] = k.endsWith('_axis') ? String(v).replace(/\D/g, '') : v; });
     return o;
+  }
+
+  /* ---------- axis degree formatting ---------- */
+  function setAxis(el, v) {
+    const d = String(v ?? '').replace(/\D/g, '').slice(0, 3);
+    el.value = d ? d + '°' : '';
+  }
+  function clampAxisCaret(el) {
+    const n = el.value.replace(/\D/g, '').length;
+    if (el.selectionStart > n || el.selectionEnd > n) el.setSelectionRange(n, n);
+  }
+  function bindAxis(el) {
+    el.addEventListener('input', () => {
+      let d = el.value.replace(/\D/g, '').slice(0, 3);
+      if (Number(d) > 180) d = d.slice(0, -1);
+      el.value = d ? d + '°' : '';
+      el.setSelectionRange(d.length, d.length);
+    });
+    ['focus', 'click', 'keyup'].forEach((ev) => el.addEventListener(ev, () => clampAxisCaret(el)));
   }
 
   function setGender(val) {
@@ -350,8 +380,9 @@
     f.reset();
     f.id.value = r && !clone ? r.id : '';
     f.visit_date.value = r && !clone ? r.visit_date : today();
-    if (r) ['doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'pd', 'notes']
+    if (r) ['doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd', 'notes']
       .forEach((k) => { f[k].value = (clone && k === 'notes') ? '' : (r[k] ?? ''); });
+    ['od_axis', 'os_axis'].forEach((k) => setAxis(f[k], f[k].value));
     $('#rxFormTitle').textContent = clone ? 'New checkup (cloned from last visit)' : (r ? 'Edit prescription' : 'New prescription');
     f.querySelector('.formError').textContent = '';
     openModal($('#rxModal'));
@@ -370,7 +401,7 @@
     const rxIdx = current.prescriptions.findIndex((x) => x.id === r.id);
     const prevRx = rxIdx !== -1 ? current.prescriptions[rxIdx + 1] : null;
     const prevLine = prevRx
-      ? `<p style="font-size:12px;color:#555">Previous Rx (${esc(prevRx.visit_date)}): OD ${fmt(prevRx.od_sph)} / ${fmt(prevRx.od_cyl)} × ${fmtAxis(prevRx.od_axis)} · OS ${fmt(prevRx.os_sph)} / ${fmt(prevRx.os_cyl)} × ${fmtAxis(prevRx.os_axis)}</p>`
+      ? `<p style="font-size:12px;color:#555">Previous Rx (${esc(prevRx.visit_date)}): OD ${fmt(prevRx.od_sph)} / ${fmt(prevRx.od_cyl)} × ${fmtAxis(prevRx.od_axis)}${prevRx.od_va ? ' (BCVA ' + esc(prevRx.od_va) + ')' : ''} · OS ${fmt(prevRx.os_sph)} / ${fmt(prevRx.os_cyl)} × ${fmtAxis(prevRx.os_axis)}${prevRx.os_va ? ' (BCVA ' + esc(prevRx.os_va) + ')' : ''}</p>`
       : '';
     $('#rxCard').innerHTML = `
       <div style="font-family:Inter,sans-serif;max-width:640px;margin:0 auto;padding:32px;color:#111">
@@ -385,10 +416,10 @@
           <tr><td style="padding:3px 0;color:#666;vertical-align:top">Address</td><td colspan="3">${esc(c.address) || '—'}</td></tr>
         </table>
         <table style="width:100%;text-align:center;font-size:15px;border-collapse:collapse;border:1px solid #111">
-          <thead><tr style="background:#eee;font-size:11px;letter-spacing:.12em"><th style="padding:8px;text-align:left"></th><th>SPH</th><th>CYL</th><th>AXIS</th><th>ADD</th></tr></thead>
+          <thead><tr style="background:#eee;font-size:11px;letter-spacing:.12em"><th style="padding:8px;text-align:left"></th><th>SPH</th><th>CYL</th><th>AXIS</th><th>ADD</th><th>BCVA</th></tr></thead>
           <tbody>
-            <tr style="border-top:1px solid #111"><th style="padding:10px;text-align:left">OD (Right)</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td></tr>
-            <tr style="border-top:1px solid #111"><th style="padding:10px;text-align:left">OS (Left)</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td></tr>
+            <tr style="border-top:1px solid #111"><th style="padding:10px;text-align:left">OD (Right)</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td><td>${esc(r.od_va) || '—'}</td></tr>
+            <tr style="border-top:1px solid #111"><th style="padding:10px;text-align:left">OS (Left)</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td><td>${esc(r.os_va) || '—'}</td></tr>
           </tbody>
         </table>
         <p style="font-size:13px;margin-top:14px">PD: <b>${r.pd == null ? '—' : r.pd + ' mm'}</b></p>
@@ -427,9 +458,11 @@
     } catch (ex) { err.textContent = ex.message; }
   });
 
+  ['od_axis', 'os_axis'].forEach((k) => bindAxis($('#rxForm')[k]));
+
   $('#copyOD').addEventListener('click', () => {
     const f = $('#rxForm');
-    ['sph', 'cyl', 'axis', 'add'].forEach((k) => { f['os_' + k].value = f['od_' + k].value; });
+    ['sph', 'cyl', 'axis', 'add', 'va'].forEach((k) => { f['os_' + k].value = f['od_' + k].value; });
   });
 
   $('#rxForm').addEventListener('submit', async (e) => {

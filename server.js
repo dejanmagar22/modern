@@ -104,8 +104,8 @@ db.exec(`
     customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
     visit_date  TEXT NOT NULL,
     doctor      TEXT,
-    od_sph REAL, od_cyl REAL, od_axis INTEGER, od_add REAL,
-    os_sph REAL, os_cyl REAL, os_axis INTEGER, os_add REAL,
+    od_sph REAL, od_cyl REAL, od_axis INTEGER, od_add REAL, od_va TEXT,
+    os_sph REAL, os_cyl REAL, os_axis INTEGER, os_add REAL, os_va TEXT,
     pd          REAL,
     notes       TEXT,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
@@ -136,6 +136,12 @@ try {
 } catch (_) {
   // column already exists
 }
+try {
+  db.exec('ALTER TABLE prescriptions ADD COLUMN od_va TEXT;');
+} catch (_) {}
+try {
+  db.exec('ALTER TABLE prescriptions ADD COLUMN os_va TEXT;');
+} catch (_) {}
 
 /* ---------- authentication helpers ---------- */
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -241,13 +247,14 @@ function cleanRx(b) {
     out[`${eye}_cyl`] = cleanPower(b[`${eye}_cyl`], `${L} CYL`, -10, 10, 0.25);
     out[`${eye}_axis`] = cleanAxis(b[`${eye}_axis`], out[`${eye}_cyl`], L);
     out[`${eye}_add`] = cleanPower(b[`${eye}_add`], `${L} ADD`, 0, 4, 0.25);
+    out[`${eye}_va`] = str(b[`${eye}_va`], 20) || null;
   }
   out.pd = cleanPower(b.pd, 'PD', 40, 90, 0.5);
   return out;
 }
 
 /* ---------- API routes ---------- */
-const RX_COLS = ['visit_date', 'doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'pd', 'notes'];
+const RX_COLS = ['visit_date', 'doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd', 'notes'];
 
 function csvCell(v) {
   const s = v == null ? '' : String(v);
