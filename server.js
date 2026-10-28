@@ -452,6 +452,24 @@ async function api(req, res, url) {
   // PUT/DELETE /api/prescriptions/:id
   if (parts[0] === 'prescriptions' && parts.length === 2) {
     const id = Number(parts[1]);
+    // Past checkups are medical history: staff may only change records for 48h after creation.
+    if (currentUser.role !== 'owner' && (method === 'PUT' || method === 'DELETE')) {
+      let createdAt = null;
+      if (USE_SUPABASE) {
+        const found = await sbFetch(`/prescriptions?id=eq.${id}&select=created_at`);
+        createdAt = found && found[0] ? found[0].created_at : null;
+      } else {
+        const row = db.prepare('SELECT created_at FROM prescriptions WHERE id=?').get(id);
+        createdAt = row ? row.created_at : null;
+      }
+      if (createdAt) {
+        const s = String(createdAt);
+        const ts = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+        if (!Number.isNaN(ts) && Date.now() - ts > 48 * 3600 * 1000) {
+          throw new HttpError(403, 'This record is locked. Only the owner can change checkups older than 48 hours.');
+        }
+      }
+    }
     if (USE_SUPABASE) {
       if (method === 'PUT') {
         const rx = cleanRx(body);

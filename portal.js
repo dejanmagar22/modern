@@ -150,6 +150,62 @@
       </table>`;
   }
 
+  /* ---------- clinical history helpers ---------- */
+  const LOCK_HOURS = 48;
+  const numOrNull = (v) => (v == null || v === '' ? null : Number(v));
+  function createdMs(r) {
+    if (!r || !r.created_at) return null;
+    const s = String(r.created_at);
+    const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
+    return Number.isNaN(t) ? null : t;
+  }
+  function isLocked(r) {
+    if (currentUser && currentUser.role === 'owner') return false;
+    const t = createdMs(r);
+    return t != null && Date.now() - t > LOCK_HOURS * 3600 * 1000;
+  }
+  function rxActions(r) {
+    if (isLocked(r)) {
+      return `
+        <button data-act="print-rx" class="text-stone-700 hover:text-gold">Print</button>
+        <span class="text-stone-400" title="Records older than ${LOCK_HOURS} hours can only be changed by the owner.">Locked</span>`;
+    }
+    return `
+      <button data-act="print-rx" class="text-stone-700 hover:text-gold">Print</button>
+      <button data-act="edit-rx" class="text-stone-700 hover:text-gold">Edit</button>
+      <button data-act="delete-rx" class="text-red-700 hover:text-red-900">Delete</button>`;
+  }
+  function rxChanges(r, prev) {
+    const out = [];
+    for (const [eye, L] of [['od', 'OD'], ['os', 'OS']]) {
+      for (const [k, label] of [['sph', 'SPH'], ['cyl', 'CYL'], ['axis', 'AXIS'], ['add', 'ADD']]) {
+        const a = numOrNull(r[`${eye}_${k}`]);
+        const b = numOrNull(prev[`${eye}_${k}`]);
+        if (a === b) continue;
+        const show = (v) => (v == null ? '—' : (k === 'axis' ? v + '°' : fmt(v)));
+        let text = `${show(b)} → ${show(a)}`;
+        if (a != null && b != null) {
+          const d = a - b;
+          text += k === 'axis' ? ` (${d > 0 ? '+' : ''}${d}°)` : ` (${d > 0 ? '+' : ''}${d.toFixed(2)})`;
+        }
+        out.push(`${L} ${label}: ${text}`);
+      }
+    }
+    const pa = numOrNull(r.pd), pb = numOrNull(prev.pd);
+    if (pa !== pb) out.push(`PD: ${pb == null ? '—' : pb} → ${pa == null ? '—' : pa} mm`);
+    return out;
+  }
+  function rxDelta(r, prev) {
+    if (!prev) {
+      return '<p class="mt-3 pt-3 border-t border-dashed border-stone-200 text-[11px] text-stone-400">Initial exam · baseline for future comparison</p>';
+    }
+    const changes = rxChanges(r, prev);
+    const body = changes.length
+      ? changes.map((c) => `<span class="inline-block bg-amber-50 border border-amber-200 text-amber-900 px-2 py-0.5 mr-1.5 mb-1.5 tabular-nums">${esc(c)}</span>`).join('')
+      : '<span class="inline-block bg-emerald-50 border border-emerald-200 text-emerald-900 px-2 py-0.5">Stable · no change</span>';
+    return `<div class="mt-3 pt-3 border-t border-dashed border-stone-200 text-xs"><span class="lbl">Change since ${esc(prev.visit_date)}</span>${body}</div>`;
+  }
+
   function renderDetail() {
     const c = current;
     if (!c) {
@@ -180,8 +236,11 @@
       </div>
       <div class="p-6">
         <div class="flex items-center justify-between mb-4">
-          <h3 class="text-sm font-semibold tracking-[0.12em] uppercase">Prescription history</h3>
-          <button data-act="new-rx" class="btn btn-dark">+ New prescription</button>
+          <h3 class="text-sm font-semibold tracking-[0.12em] uppercase">Prescription history <span class="ml-2 text-stone-400 font-normal normal-case tracking-normal">${c.prescriptions.length} checkup${c.prescriptions.length === 1 ? '' : 's'}</span></h3>
+          <div class="flex gap-2">
+            ${c.prescriptions.length ? '<button data-act="clone-rx" class="btn btn-line" title="Start a new checkup pre-filled with the latest values">Clone last visit</button>' : ''}
+            <button data-act="new-rx" class="btn btn-dark">+ New checkup</button>
+          </div>
         </div>
         <div class="space-y-5">
           ${c.prescriptions.length ? c.prescriptions.map((r, i) => `
@@ -191,12 +250,11 @@
                   ${i === 0 ? '<span class="ml-2 text-[9px] font-bold tracking-[0.14em] uppercase bg-stone-900 text-white px-2 py-0.5">Latest</span>' : ''}
                   <span class="text-stone-500"> · ${esc(r.doctor) || 'Doctor not set'}</span></div>
                 <div class="flex gap-3 text-[10px] font-semibold tracking-[0.1em] uppercase">
-                  <button data-act="print-rx" class="text-stone-700 hover:text-gold">Print</button>
-                  <button data-act="edit-rx" class="text-stone-700 hover:text-gold">Edit</button>
-                  <button data-act="delete-rx" class="text-red-700 hover:text-red-900">Delete</button>
+                  ${rxActions(r)}
                 </div>
               </div>
               ${rxTable(r)}
+              ${rxDelta(r, c.prescriptions[i + 1])}
               <p class="text-xs text-stone-500 mt-3">PD: <b class="text-stone-800">${r.pd == null ? '—' : r.pd + ' mm'}</b>${r.notes ? ' · ' + esc(r.notes) : ''}</p>
             </article>`).join('')
             : '<p class="text-sm text-stone-400 text-center py-6">No prescriptions recorded yet.</p>'}
@@ -286,14 +344,15 @@
     }, 60);
   }
 
-  function openRxForm(r) {
+  function openRxForm(r, opts = {}) {
+    const clone = Boolean(opts.clone);
     const f = $('#rxForm');
     f.reset();
-    f.id.value = r ? r.id : '';
-    f.visit_date.value = r ? r.visit_date : today();
+    f.id.value = r && !clone ? r.id : '';
+    f.visit_date.value = r && !clone ? r.visit_date : today();
     if (r) ['doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'pd', 'notes']
-      .forEach((k) => { f[k].value = r[k] ?? ''; });
-    $('#rxFormTitle').textContent = r ? 'Edit prescription' : 'New prescription';
+      .forEach((k) => { f[k].value = (clone && k === 'notes') ? '' : (r[k] ?? ''); });
+    $('#rxFormTitle').textContent = clone ? 'New checkup (cloned from last visit)' : (r ? 'Edit prescription' : 'New prescription');
     f.querySelector('.formError').textContent = '';
     openModal($('#rxModal'));
     setTimeout(() => {
@@ -308,6 +367,11 @@
     const c = current;
     const snIndex = customers.findIndex((x) => x.id === c.id);
     const snPrefix = snIndex !== -1 ? `${snIndex + 1}. ` : '';
+    const rxIdx = current.prescriptions.findIndex((x) => x.id === r.id);
+    const prevRx = rxIdx !== -1 ? current.prescriptions[rxIdx + 1] : null;
+    const prevLine = prevRx
+      ? `<p style="font-size:12px;color:#555">Previous Rx (${esc(prevRx.visit_date)}): OD ${fmt(prevRx.od_sph)} / ${fmt(prevRx.od_cyl)} × ${fmtAxis(prevRx.od_axis)} · OS ${fmt(prevRx.os_sph)} / ${fmt(prevRx.os_cyl)} × ${fmtAxis(prevRx.os_axis)}</p>`
+      : '';
     $('#rxCard').innerHTML = `
       <div style="font-family:Inter,sans-serif;max-width:640px;margin:0 auto;padding:32px;color:#111">
         <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #111;padding-bottom:12px">
@@ -329,6 +393,7 @@
         </table>
         <p style="font-size:13px;margin-top:14px">PD: <b>${r.pd == null ? '—' : r.pd + ' mm'}</b></p>
         ${r.notes ? `<p style="font-size:13px">Notes: ${esc(r.notes)}</p>` : ''}
+        ${prevLine}
         <p style="font-size:11px;color:#666;margin-top:40px;border-top:1px solid #ccc;padding-top:8px">OD = right eye · OS = left eye · Valid for 12 months from exam date.</p>
       </div>`;
     window.print();
@@ -394,6 +459,7 @@
           }
           break;
         case 'new-rx': openRxForm(null); break;
+        case 'clone-rx': openRxForm(current.prescriptions[0], { clone: true }); break;
         case 'edit-rx': openRxForm(rx); break;
         case 'print-rx': printRx(rx); break;
         case 'delete-rx':
