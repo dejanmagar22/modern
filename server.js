@@ -444,11 +444,25 @@ async function api(req, res, url) {
     if (USE_SUPABASE) {
       const custs = await sbFetch(`/customers?id=eq.${id}&select=id`);
       if (!custs || !custs.length) throw new HttpError(404, 'Customer not found.');
-      const inserted = await sbFetch('/prescriptions', {
-        method: 'POST',
-        headers: { 'Prefer': 'return=representation' },
-        body: JSON.stringify({ customer_id: id, ...rx })
-      });
+      let inserted;
+      try {
+        inserted = await sbFetch('/prescriptions', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=representation' },
+          body: JSON.stringify({ customer_id: id, ...rx })
+        });
+      } catch (err) {
+        if (err.message && (err.message.includes('od_va') || err.message.includes('os_va'))) {
+          const { od_va, os_va, ...fallbackRx } = rx;
+          inserted = await sbFetch('/prescriptions', {
+            method: 'POST',
+            headers: { 'Prefer': 'return=representation' },
+            body: JSON.stringify({ customer_id: id, ...fallbackRx })
+          });
+        } else {
+          throw err;
+        }
+      }
       return send(res, 201, inserted[0]);
     }
     if (!db.prepare('SELECT 1 FROM customers WHERE id=?').get(id)) throw new HttpError(404, 'Customer not found.');
@@ -480,11 +494,25 @@ async function api(req, res, url) {
     if (USE_SUPABASE) {
       if (method === 'PUT') {
         const rx = cleanRx(body);
-        const updated = await sbFetch(`/prescriptions?id=eq.${id}`, {
-          method: 'PATCH',
-          headers: { 'Prefer': 'return=representation' },
-          body: JSON.stringify(rx)
-        });
+        let updated;
+        try {
+          updated = await sbFetch(`/prescriptions?id=eq.${id}`, {
+            method: 'PATCH',
+            headers: { 'Prefer': 'return=representation' },
+            body: JSON.stringify(rx)
+          });
+        } catch (err) {
+          if (err.message && (err.message.includes('od_va') || err.message.includes('os_va'))) {
+            const { od_va, os_va, ...fallbackRx } = rx;
+            updated = await sbFetch(`/prescriptions?id=eq.${id}`, {
+              method: 'PATCH',
+              headers: { 'Prefer': 'return=representation' },
+              body: JSON.stringify(fallbackRx)
+            });
+          } else {
+            throw err;
+          }
+        }
         if (!updated || !updated.length) throw new HttpError(404, 'Prescription not found.');
         return send(res, 200, updated[0]);
       }
