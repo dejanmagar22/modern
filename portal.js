@@ -175,43 +175,6 @@
       <button data-act="edit-rx" class="text-stone-700 hover:text-gold">Edit</button>
       <button data-act="delete-rx" class="text-red-700 hover:text-red-900">Delete</button>`;
   }
-  function rxChanges(r, prev) {
-    const out = [];
-    for (const [eye, L] of [['od', 'OD'], ['os', 'OS']]) {
-      for (const [k, label] of [['sph', 'SPH'], ['cyl', 'CYL'], ['axis', 'AXIS'], ['add', 'ADD']]) {
-        const a = numOrNull(r[`${eye}_${k}`]);
-        const b = numOrNull(prev[`${eye}_${k}`]);
-        if (a === b) continue;
-        const show = (v) => (v == null ? '—' : (k === 'axis' ? v + '°' : fmt(v)));
-        let text = `${show(b)} → ${show(a)}`;
-        if (a != null && b != null) {
-          const d = a - b;
-          text += k === 'axis' ? ` (${d > 0 ? '+' : ''}${d}°)` : ` (${d > 0 ? '+' : ''}${d.toFixed(2)})`;
-        }
-        out.push(`${L} ${label}: ${text}`);
-      }
-    }
-    const pa = numOrNull(r.pd), pb = numOrNull(prev.pd);
-    if (pa !== pb) out.push(`PD: ${pb == null ? '—' : pb} → ${pa == null ? '—' : pa} mm`);
-    for (const [eye, L] of [['od', 'OD'], ['os', 'OS']]) {
-      const va1 = r[`${eye}_va`] || '';
-      const va0 = prev[`${eye}_va`] || '';
-      if (va1 !== va0 && (va1 || va0)) {
-        out.push(`${L} BCVA: ${va0 || '—'} → ${va1 || '—'}`);
-      }
-    }
-    return out;
-  }
-  function rxDelta(r, prev) {
-    if (!prev) {
-      return '<p class="mt-3 pt-3 border-t border-dashed border-stone-200 text-[11px] text-stone-400">Initial exam · baseline for future comparison</p>';
-    }
-    const changes = rxChanges(r, prev);
-    const body = changes.length
-      ? changes.map((c) => `<span class="inline-block bg-amber-50 border border-amber-200 text-amber-900 px-2 py-0.5 mr-1.5 mb-1.5 tabular-nums">${esc(c)}</span>`).join('')
-      : '<span class="inline-block bg-emerald-50 border border-emerald-200 text-emerald-900 px-2 py-0.5">Stable · no change</span>';
-    return `<div class="mt-3 pt-3 border-t border-dashed border-stone-200 text-xs"><span class="lbl">Change since ${esc(prev.visit_date)}</span>${body}</div>`;
-  }
 
   function renderDetail() {
     const c = current;
@@ -261,7 +224,6 @@
                 </div>
               </div>
               ${rxTable(r)}
-              ${rxDelta(r, c.prescriptions[i + 1])}
               <p class="text-xs text-stone-500 mt-3">PD: <b class="text-stone-800">${r.pd == null ? '—' : r.pd + ' mm'}</b>${r.notes ? ' · ' + esc(r.notes) : ''}</p>
             </article>`).join('')
             : '<p class="text-sm text-stone-400 text-center py-6">No prescriptions recorded yet.</p>'}
