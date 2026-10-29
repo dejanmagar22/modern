@@ -993,12 +993,12 @@
       <div class="p-6 border-b border-stone-100 flex items-start justify-between bg-stone-50/60">
         <div>
           <span class="text-[10px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-1">
-            ATELIER GOVERNANCE
+            MODERN OPTICAL ATELIER
           </span>
           <h3 id="legalModalTitle" class="text-xl sm:text-2xl font-normal text-stone-950">
-            Terms &amp; Services
+            Privacy Policy
           </h3>
-          <p class="text-xs text-stone-500 font-light mt-0.5">Modern Optical Atelier &middot; Kathmandu, Nepal</p>
+          <p class="text-xs text-stone-500 font-light mt-0.5">Kathmandu, Nepal &middot; Samakhusi, Tokha Road</p>
         </div>
         <button onclick="closeLegalModal()" class="text-stone-400 hover:text-stone-900 p-1.5 transition-colors" aria-label="Close dialog">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1007,23 +1007,10 @@
         </button>
       </div>
 
-      <!-- Navigation Tabs -->
-      <div class="flex border-b border-stone-200 bg-stone-50/40 px-6 gap-2 sm:gap-6 text-xs overflow-x-auto">
-        <button id="legalTab-privacy" onclick="switchLegalTab('privacy')" class="py-3 px-1 border-b-2 font-medium border-transparent text-stone-500 hover:text-stone-900 whitespace-nowrap transition-colors cursor-pointer">
-          Privacy Policy
-        </button>
-        <button id="legalTab-terms" onclick="switchLegalTab('terms')" class="py-3 px-1 border-b-2 font-medium border-stone-900 text-stone-900 whitespace-nowrap transition-colors cursor-pointer">
-          Terms &amp; Services
-        </button>
-        <button id="legalTab-accessibility" onclick="switchLegalTab('accessibility')" class="py-3 px-1 border-b-2 font-medium border-transparent text-stone-500 hover:text-stone-900 whitespace-nowrap transition-colors cursor-pointer">
-          Accessibility
-        </button>
-      </div>
-
-      <!-- Tab Content Area (Scrollable) -->
+      <!-- Content Area (Scrollable) -->
       <div class="p-6 overflow-y-auto text-xs leading-relaxed text-stone-600 space-y-4 flex-1">
         
-        <!-- Tab: Privacy Policy -->
+        <!-- Privacy Policy -->
         <div id="legalContent-privacy" class="hidden space-y-4">
           <section>
             <h4 class="font-semibold text-stone-900 text-sm mb-1">1. Patient Confidentiality &amp; Refraction Records</h4>
@@ -1039,8 +1026,8 @@
           </section>
         </div>
 
-        <!-- Tab: Terms & Services -->
-        <div id="legalContent-terms" class="space-y-4">
+        <!-- Terms & Services -->
+        <div id="legalContent-terms" class="hidden space-y-4">
           <section>
             <h4 class="font-semibold text-stone-900 text-sm mb-1">1. Prescription &amp; Custom Lens Orders</h4>
             <p>Prescription lenses are bespoke medical optics surfaced, cut, and edged specifically for your measured optical parameters and selected frame shape. Once laboratory cutting and edging has commenced, custom prescription lenses cannot be cancelled, returned, or refunded.</p>
@@ -1059,7 +1046,7 @@
           </section>
         </div>
 
-        <!-- Tab: Accessibility -->
+        <!-- Accessibility -->
         <div id="legalContent-accessibility" class="hidden space-y-4">
           <section>
             <h4 class="font-semibold text-stone-900 text-sm mb-1">1. Digital Accessibility Standards</h4>
@@ -1156,44 +1143,32 @@
       'accessibility': 'Accessibility Standards'
     };
 
-    function openLegalModal(tab = 'terms') {
+    function openLegalModal(section) {
       const modal = document.getElementById('legalModal');
-      if (modal) {
-        modal.classList.remove('hidden');
-        switchLegalTab(tab);
+      if (!modal) return;
+
+      // Hide all content sections
+      ['privacy', 'terms', 'accessibility'].forEach(s => {
+        const el = document.getElementById('legalContent-' + s);
+        if (el) el.classList.add('hidden');
+      });
+
+      // Show only the requested section
+      const target = document.getElementById('legalContent-' + section);
+      if (target) target.classList.remove('hidden');
+
+      // Update title
+      const titleElem = document.getElementById('legalModalTitle');
+      if (titleElem && legalTitles[section]) {
+        titleElem.textContent = legalTitles[section];
       }
+
+      modal.classList.remove('hidden');
     }
 
     function closeLegalModal() {
       const modal = document.getElementById('legalModal');
-      if (modal) {
-        modal.classList.add('hidden');
-      }
-    }
-
-    function switchLegalTab(tab) {
-      ['privacy', 'terms', 'accessibility'].forEach(t => {
-        const content = document.getElementById('legalContent-' + t);
-        const button = document.getElementById('legalTab-' + t);
-        if (content) content.classList.add('hidden');
-        if (button) {
-          button.classList.remove('border-stone-900', 'text-stone-900');
-          button.classList.add('border-transparent', 'text-stone-500');
-        }
-      });
-
-      const activeContent = document.getElementById('legalContent-' + tab);
-      const activeButton = document.getElementById('legalTab-' + tab);
-      const titleElem = document.getElementById('legalModalTitle');
-
-      if (activeContent) activeContent.classList.remove('hidden');
-      if (activeButton) {
-        activeButton.classList.add('border-stone-900', 'text-stone-900');
-        activeButton.classList.remove('border-transparent', 'text-stone-500');
-      }
-      if (titleElem && legalTitles[tab]) {
-        titleElem.textContent = legalTitles[tab];
-      }
+      if (modal) modal.classList.add('hidden');
     }
 
     // Close on backdrop click for legal modal
