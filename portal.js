@@ -323,6 +323,31 @@
     ['focus', 'click', 'keyup'].forEach((ev) => el.addEventListener(ev, () => clampAxisCaret(el)));
   }
 
+  /* ---------- SPH & CYL center navigation at 0.00 (PL) ---------- */
+  function bindPowerNav(s) {
+    // When clicked/tapped, if empty, snap to 0.00 (PL) before menu opens so the popup is centered at Plano
+    s.addEventListener('pointerdown', () => {
+      if (!s.value) s.value = '0';
+    });
+
+    // When focused via Tab/keyboard, if empty, snap to 0.00 (PL) so arrow keys go + or - immediately
+    s.addEventListener('focus', () => {
+      if (!s.value) s.value = '0';
+    });
+
+    // Keyboard navigation:
+    // Down Arrow from empty -> -0.25 (minus power)
+    // Up Arrow from empty -> +0.25 (plus power)
+    // Backspace / Delete -> clear back to — (empty)
+    s.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        s.value = '';
+        s.dispatchEvent(new Event('change'));
+      }
+    });
+  }
+
   function setGender(val) {
     const clean = (val === 'M' || val === 'F') ? val : '';
     const hidden = $('#c_gender');
@@ -380,8 +405,14 @@
     f.reset();
     f.id.value = r && !clone ? r.id : '';
     f.visit_date.value = r && !clone ? r.visit_date : today();
-    if (r) ['doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd', 'notes']
-      .forEach((k) => { f[k].value = (clone && k === 'notes') ? '' : (r[k] ?? ''); });
+    if (r) {
+      ['doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd', 'notes']
+        .forEach((k) => { f[k].value = (clone && k === 'notes') ? '' : (r[k] ?? ''); });
+    } else {
+      // New checkup: default SPH to 0.00 (PL) so navigation starts centered at Plano
+      f.od_sph.value = '0';
+      f.os_sph.value = '0';
+    }
     ['od_axis', 'os_axis'].forEach((k) => setAxis(f[k], f[k].value));
     $('#rxFormTitle').textContent = clone ? 'New checkup (cloned from last visit)' : (r ? 'Edit prescription' : 'New prescription');
     f.querySelector('.formError').textContent = '';
@@ -459,6 +490,10 @@
   });
 
   ['od_axis', 'os_axis'].forEach((k) => bindAxis($('#rxForm')[k]));
+  ['od_sph', 'os_sph', 'od_cyl', 'os_cyl'].forEach((k) => {
+    const el = $('#rxForm')[k];
+    if (el) bindPowerNav(el);
+  });
 
   $('#copyOD').addEventListener('click', () => {
     const f = $('#rxForm');
