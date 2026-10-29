@@ -891,22 +891,21 @@
       </div>
 
       <!-- Legal Links & Copyright Bar -->
-      <div class="pt-8 flex flex-col sm:flex-row items-center justify-between text-[11px] text-stone-500 gap-4">
+      <div class="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-4">
         <div>
-          &copy; 2026 Modern Optical Atelier Inc. All rights reserved.
+          &copy; 2026 Modern Optical Atelier. All rights reserved.
         </div>
         <div class="flex flex-wrap items-center gap-6">
-          <a href="#" class="hover:text-stone-900 transition-colors">Privacy Policy</a>
-          <a href="#" class="hover:text-stone-900 transition-colors">Terms of Service</a>
-          <a href="#" class="hover:text-stone-900 transition-colors">HIPAA Optical Compliance</a>
-          <a href="#" class="hover:text-stone-900 transition-colors">Accessibility</a>
+          <button onclick="openLegalModal('privacy')" class="hover:text-stone-900 transition-colors cursor-pointer">Privacy Policy</button>
+          <button onclick="openLegalModal('terms')" class="hover:text-stone-900 transition-colors cursor-pointer">Terms &amp; Services</button>
+          <button onclick="openLegalModal('accessibility')" class="hover:text-stone-900 transition-colors cursor-pointer">Accessibility</button>
         </div>
       </div>
 
       <!-- Bottom-most Subfooter Strip -->
       <div class="mt-8 pt-6 border-t border-stone-200/60 flex flex-col sm:flex-row items-center justify-between text-[10px] tracking-wider uppercase text-stone-400 gap-2">
         <div>MODERN OPTICAL &mdash; Architecture of Eyewear &amp; Clinical Optometry</div>
-        <div>&copy; 2026 Modern Optic Atelier. All Rights Reserved.</div>
+        <div>Kathmandu, Nepal &middot; Samakhusi, Tokha Road</div>
       </div>
 
     </div>
@@ -985,6 +984,108 @@
 
 
   <!-- ========================================================================= -->
+  <!-- MODAL: LEGAL & ATELIER POLICIES                                           -->
+  <!-- ========================================================================= -->
+  <div id="legalModal" class="fixed inset-0 z-50 hidden bg-stone-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+    <div class="bg-white rounded-sm max-w-2xl w-full shadow-2xl border border-stone-200 overflow-hidden flex flex-col max-h-[85vh] animate-in fade-in zoom-in-95 duration-200">
+      
+      <!-- Modal Header -->
+      <div class="p-6 border-b border-stone-100 flex items-start justify-between bg-stone-50/60">
+        <div>
+          <span class="text-[10px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-1">
+            ATELIER GOVERNANCE
+          </span>
+          <h3 id="legalModalTitle" class="text-xl sm:text-2xl font-normal text-stone-950">
+            Terms &amp; Services
+          </h3>
+          <p class="text-xs text-stone-500 font-light mt-0.5">Modern Optical Atelier &middot; Kathmandu, Nepal</p>
+        </div>
+        <button onclick="closeLegalModal()" class="text-stone-400 hover:text-stone-900 p-1.5 transition-colors" aria-label="Close dialog">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="flex border-b border-stone-200 bg-stone-50/40 px-6 gap-2 sm:gap-6 text-xs overflow-x-auto">
+        <button id="legalTab-privacy" onclick="switchLegalTab('privacy')" class="py-3 px-1 border-b-2 font-medium border-transparent text-stone-500 hover:text-stone-900 whitespace-nowrap transition-colors cursor-pointer">
+          Privacy Policy
+        </button>
+        <button id="legalTab-terms" onclick="switchLegalTab('terms')" class="py-3 px-1 border-b-2 font-medium border-stone-900 text-stone-900 whitespace-nowrap transition-colors cursor-pointer">
+          Terms &amp; Services
+        </button>
+        <button id="legalTab-accessibility" onclick="switchLegalTab('accessibility')" class="py-3 px-1 border-b-2 font-medium border-transparent text-stone-500 hover:text-stone-900 whitespace-nowrap transition-colors cursor-pointer">
+          Accessibility
+        </button>
+      </div>
+
+      <!-- Tab Content Area (Scrollable) -->
+      <div class="p-6 overflow-y-auto text-xs leading-relaxed text-stone-600 space-y-4 flex-1">
+        
+        <!-- Tab: Privacy Policy -->
+        <div id="legalContent-privacy" class="hidden space-y-4">
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">1. Patient Confidentiality &amp; Refraction Records</h4>
+            <p>Modern Optical maintains patient eye examination data (OD/OS sphere, cylinder, axis, add, and visual acuity) and client phone numbers with clinical confidentiality. Records are retained solely for your ongoing optical care and prescription verification.</p>
+          </section>
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">2. Secure Digital Storage</h4>
+            <p>Clinical checkup histories stored within our practice ledger utilize encrypted cloud infrastructure with role-based staff access and audit tracking to preserve record integrity.</p>
+          </section>
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">3. Zero Third-Party Distribution</h4>
+            <p>We do not sell, rent, or distribute client contact information to external marketing or advertising agencies. Direct WhatsApp messages and calls are reserved strictly for appointment scheduling and eyewear completion notifications.</p>
+          </section>
+        </div>
+
+        <!-- Tab: Terms & Services -->
+        <div id="legalContent-terms" class="space-y-4">
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">1. Prescription &amp; Custom Lens Orders</h4>
+            <p>Prescription lenses are bespoke medical optics surfaced, cut, and edged specifically for your measured optical parameters and selected frame shape. Once laboratory cutting and edging has commenced, custom prescription lenses cannot be cancelled, returned, or refunded.</p>
+          </section>
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">2. In-Store Fitting &amp; Inspection</h4>
+            <p>Every pair of eyeglasses undergoes thorough physical inspection and personalized facial fitting at our Samakhusi atelier prior to handover to ensure accurate optical centration, proper bridge sit, and temple comfort.</p>
+          </section>
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">3. Complimentary In-Store Servicing</h4>
+            <p>Modern Optical provides complimentary lifetime frame realignments, screw tightening, nose-pad adjustments, and ultrasonic cleanings for all eyewear crafted at our atelier.</p>
+          </section>
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">4. Showroom &amp; Clinical Appointments</h4>
+            <p>Concierge frame consultations and comprehensive refraction sessions may be rescheduled up to 2 hours prior without fee via direct WhatsApp inquiry.</p>
+          </section>
+        </div>
+
+        <!-- Tab: Accessibility -->
+        <div id="legalContent-accessibility" class="hidden space-y-4">
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">1. Digital Accessibility Standards</h4>
+            <p>Modern Optical is committed to vision clarity online as well as in practice. We adhere to WCAG 2.1 AA digital guidelines, providing high-contrast typography, accessible color ratios, semantic markup, and full keyboard navigation.</p>
+          </section>
+          <section>
+            <h4 class="font-semibold text-stone-900 text-sm mb-1">2. Physical Atelier Accessibility</h4>
+            <p>Our Samakhusi showroom features ground-floor access and step-free examination spaces to ensure comfortable accessibility for all visitors.</p>
+          </section>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-4 px-6 border-t border-stone-200 bg-stone-50/70 flex items-center justify-between text-xs">
+        <span class="text-stone-400">Inquiries: 980-4438774 &middot; modernoptical18@gmail.com</span>
+        <button onclick="closeLegalModal()" class="px-4 py-2 bg-stone-950 hover:bg-stone-800 text-white rounded-none font-medium transition-colors cursor-pointer text-[11px] tracking-wider uppercase">
+          Close
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+
+  <!-- ========================================================================= -->
   <!-- TOAST NOTIFICATION                                                        -->
   <!-- ========================================================================= -->
   <div id="toast" class="fixed bottom-6 right-6 z-50 transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none bg-stone-950 text-white text-xs px-5 py-3.5 rounded-sm shadow-xl flex items-center gap-3">
@@ -1048,12 +1149,68 @@
       showProductToast('Appointment reservation received. Concierge will contact you.');
     }
 
-    // Close modal on Escape key
+    // Legal & Policies Modal
+    const legalTitles = {
+      'privacy': 'Privacy Policy',
+      'terms': 'Terms & Services',
+      'accessibility': 'Accessibility Standards'
+    };
+
+    function openLegalModal(tab = 'terms') {
+      const modal = document.getElementById('legalModal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        switchLegalTab(tab);
+      }
+    }
+
+    function closeLegalModal() {
+      const modal = document.getElementById('legalModal');
+      if (modal) {
+        modal.classList.add('hidden');
+      }
+    }
+
+    function switchLegalTab(tab) {
+      ['privacy', 'terms', 'accessibility'].forEach(t => {
+        const content = document.getElementById('legalContent-' + t);
+        const button = document.getElementById('legalTab-' + t);
+        if (content) content.classList.add('hidden');
+        if (button) {
+          button.classList.remove('border-stone-900', 'text-stone-900');
+          button.classList.add('border-transparent', 'text-stone-500');
+        }
+      });
+
+      const activeContent = document.getElementById('legalContent-' + tab);
+      const activeButton = document.getElementById('legalTab-' + tab);
+      const titleElem = document.getElementById('legalModalTitle');
+
+      if (activeContent) activeContent.classList.remove('hidden');
+      if (activeButton) {
+        activeButton.classList.add('border-stone-900', 'text-stone-900');
+        activeButton.classList.remove('border-transparent', 'text-stone-500');
+      }
+      if (titleElem && legalTitles[tab]) {
+        titleElem.textContent = legalTitles[tab];
+      }
+    }
+
+    // Close on backdrop click for legal modal
+    document.getElementById('legalModal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'legalModal') closeLegalModal();
+    });
+
+    // Close modals on Escape key
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        const modal = document.getElementById('appointmentModal');
-        if (!modal.classList.contains('hidden')) {
-          modal.classList.add('hidden');
+        const aptModal = document.getElementById('appointmentModal');
+        if (aptModal && !aptModal.classList.contains('hidden')) {
+          aptModal.classList.add('hidden');
+        }
+        const legModal = document.getElementById('legalModal');
+        if (legModal && !legModal.classList.contains('hidden')) {
+          closeLegalModal();
         }
       }
     });
