@@ -941,44 +941,43 @@
         </p>
       </div>
 
-      <form onsubmit="handleBookingSubmit(event)" class="space-y-4">
+      <div class="space-y-4">
         <div>
           <label class="block text-[10px] font-bold tracking-ultrawide uppercase text-stone-600 mb-1">Service Type</label>
-          <select class="w-full border border-stone-300 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 focus:outline-none focus:border-stone-900">
+          <select id="bookingService" class="w-full border border-stone-300 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 focus:outline-none focus:border-stone-900">
             <option>Comprehensive Eye Diagnostic (45 min)</option>
             <option>Private Atelier Frame Styling Session (60 min)</option>
             <option>Bespoke Digital Lens Mapping &amp; Adjustment</option>
           </select>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-[10px] font-bold tracking-ultrawide uppercase text-stone-600 mb-1">Full Name</label>
-            <input type="text" required placeholder="Elena Rostova" class="w-full border border-stone-300 px-3.5 py-2.5 text-xs text-stone-900 focus:outline-none focus:border-stone-900">
-          </div>
-          <div>
-            <label class="block text-[10px] font-bold tracking-ultrawide uppercase text-stone-600 mb-1">Phone</label>
-            <input type="tel" required placeholder="+1 (212) 000-0000" class="w-full border border-stone-300 px-3.5 py-2.5 text-xs text-stone-900 focus:outline-none focus:border-stone-900">
-          </div>
-        </div>
-
         <div>
-          <label class="block text-[10px] font-bold tracking-ultrawide uppercase text-stone-600 mb-1">Email Address</label>
-          <input type="email" required placeholder="elena@example.com" class="w-full border border-stone-300 px-3.5 py-2.5 text-xs text-stone-900 focus:outline-none focus:border-stone-900">
+          <label class="block text-[10px] font-bold tracking-ultrawide uppercase text-stone-600 mb-1">Your Name (Optional)</label>
+          <input id="bookingName" type="text" placeholder="e.g. Elena Rostova" class="w-full border border-stone-300 px-3.5 py-2.5 text-xs text-stone-900 focus:outline-none focus:border-stone-900">
         </div>
 
-        <div>
-          <label class="block text-[10px] font-bold tracking-ultrawide uppercase text-stone-600 mb-1">Preferred Date &amp; Time</label>
-          <input type="datetime-local" required class="w-full border border-stone-300 px-3.5 py-2.5 text-xs text-stone-900 focus:outline-none focus:border-stone-900">
+        <div class="pt-2 flex flex-col sm:flex-row gap-3">
+          <button 
+            type="button"
+            onclick="bookViaWhatsApp()"
+            class="flex-1 bg-stone-950 hover:bg-stone-800 text-white text-[11px] font-bold tracking-ultrawide uppercase py-3.5 px-4 transition-colors duration-300 flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <span>Reserve via WhatsApp</span>
+            <span>&rarr;</span>
+          </button>
+          <a 
+            href="tel:+9779804438774"
+            class="flex-1 border border-stone-900 text-stone-900 hover:bg-stone-100 text-[11px] font-bold tracking-ultrawide uppercase py-3.5 px-4 transition-colors duration-300 flex items-center justify-center gap-2 text-center"
+          >
+            <span>Call 980-4438774</span>
+          </a>
         </div>
 
-        <button 
-          type="submit" 
-          class="w-full bg-stone-950 hover:bg-stone-800 text-white text-[11px] font-bold tracking-ultrawide uppercase py-3.5 mt-2 transition-colors duration-300"
-        >
-          CONFIRM RESERVATION
-        </button>
-      </form>
+        <div class="mt-4 pt-4 border-t border-stone-100 text-[11px] text-stone-500 flex flex-col gap-1 text-center sm:text-left">
+          <div><strong class="text-stone-800">Walk-in Atelier:</strong> Samakhusi, Tokha Road, Kathmandu</div>
+          <div><strong class="text-stone-800">Email:</strong> modernoptical18@gmail.com &middot; Open Daily 10 AM &ndash; 8 PM</div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1118,18 +1117,15 @@
       }, 3500);
     }
 
-    // Form handlers
-    function handleNewsletterSubmit(e) {
-      e.preventDefault();
-      const email = document.getElementById('newsletterEmail').value;
-      showProductToast(`Thank you! ${email} has been added to The Atelier List.`);
-      document.getElementById('newsletterEmail').value = '';
-    }
-
-    function handleBookingSubmit(e) {
-      e.preventDefault();
+    // Direct WhatsApp booking handler
+    function bookViaWhatsApp() {
+      const service = document.getElementById('bookingService')?.value || 'Clinical Eye Consultation';
+      const name = document.getElementById('bookingName')?.value?.trim();
+      let text = `Hello Modern Optical, I would like to reserve a session for ${service}.`;
+      if (name) text += ` My name is ${name}.`;
+      const url = `https://wa.me/9779804438774?text=${encodeURIComponent(text)}`;
+      window.open(url, '_blank');
       toggleAppointmentModal();
-      showProductToast('Appointment reservation received. Concierge will contact you.');
     }
 
     // Legal & Policies Modal
