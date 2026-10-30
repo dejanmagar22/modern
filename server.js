@@ -40,16 +40,25 @@ async function sbFetch(endpoint, options = {}) {
     'Content-Type': 'application/json',
     ...(options.headers || {})
   };
-  const res = await fetch(url, { ...options, headers });
+  let res;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(10000), ...options, headers });
+  } catch (err) {
+    console.error('[Supabase Network/Timeout Error]', err);
+    throw new HttpError(502, 'Database service connection error.');
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new HttpError(res.status, err.message || 'Supabase request error.');
+    console.error('[Supabase Error]', res.status, err);
+    if (res.status === 404) throw new HttpError(404, 'Record not found.');
+    throw new HttpError(502, 'Database service error.');
   }
   const text = await res.text();
   return text ? JSON.parse(text) : null;
 }
 
 const IS_PROD = process.env.NODE_ENV === 'production';
+const TRUST_PROXY = process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
 const PORT = Number(process.env.PORT) || 8080;
 // In production or containers, bind to 0.0.0.0 so reverse proxies and cloud hosts can route traffic.
 const HOST = process.env.HOST || (IS_PROD ? '0.0.0.0' : '127.0.0.1');
@@ -60,31 +69,47 @@ fs.mkdirSync(DB_DIR, { recursive: true });
 /* ---------- Rate Limiting for Login ---------- */
 const loginAttempts = new Map();
 function getClientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) return forwarded.split(',')[0].trim();
+  if (TRUST_PROXY) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (forwarded) {
+      const parts = forwarded.split(',').map((s) => s.trim()).filter(Boolean);
+      if (parts.length) return parts[parts.length - 1];
+    }
+  }
   return req.socket?.remoteAddress || 'unknown';
 }
-function checkLoginRateLimit(ip) {
+
+function checkLoginRateLimit(key, max = 10, windowMs = 5 * 60 * 1000) {
   const now = Date.now();
-  const entry = loginAttempts.get(ip) || { count: 0, resetAt: now + 5 * 60 * 1000 };
+  const entry = loginAttempts.get(key) || { count: 0, resetAt: now + windowMs };
   if (now > entry.resetAt) {
     entry.count = 0;
-    entry.resetAt = now + 5 * 60 * 1000;
+    entry.resetAt = now + windowMs;
   }
-  if (entry.count >= 10) {
+  if (entry.count >= max) {
     const retryAfter = Math.ceil((entry.resetAt - now) / 1000);
     throw new HttpError(429, `Too many failed login attempts. Please retry in ${retryAfter}s.`);
   }
-  loginAttempts.set(ip, entry);
+  loginAttempts.set(key, entry);
 }
-function recordFailedLogin(ip) {
-  const entry = loginAttempts.get(ip) || { count: 0, resetAt: Date.now() + 5 * 60 * 1000 };
+
+function recordFailedLogin(key, windowMs = 5 * 60 * 1000) {
+  const entry = loginAttempts.get(key) || { count: 0, resetAt: Date.now() + windowMs };
   entry.count += 1;
-  loginAttempts.set(ip, entry);
+  loginAttempts.set(key, entry);
 }
-function resetLoginAttempts(ip) {
-  loginAttempts.delete(ip);
+
+function resetLoginAttempts(key) {
+  loginAttempts.delete(key);
 }
+
+// Clean up expired rate-limit tracking entries periodically
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of loginAttempts) {
+    if (now > v.resetAt) loginAttempts.delete(k);
+  }
+}, 60 * 1000).unref();
 
 const db = new DatabaseSync(path.join(DB_DIR, 'optical.db'));
 db.exec(`
@@ -188,6 +213,12 @@ class HttpError extends Error {
 }
 const str = (v, max = 300) => (v == null ? '' : String(v).trim().slice(0, max));
 const numOrNull = (v) => (v === '' || v == null ? null : Number(v));
+
+function parseId(v, label = 'ID') {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, `Invalid ${label}.`);
+  return n;
+}
 
 function customerCode(id) {
   return `MO-${new Date().getFullYear()}-${String(id).padStart(4, '0')}`;
@@ -381,7 +412,6 @@ function csvCell(v) {
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean).slice(1); // drop "api"
   const method = req.method;
-  const body = ['POST', 'PUT'].includes(method) ? await readJson(req) : {};
 
   /* --- System Health Check Route --- */
   if (parts[0] === 'health' && method === 'GET') {
@@ -397,19 +427,24 @@ async function api(req, res, url) {
   /* --- Public Authentication Routes --- */
   if (parts[0] === 'auth' && parts[1] === 'login' && method === 'POST') {
     const clientIp = getClientIp(req);
-    checkLoginRateLimit(clientIp);
+    checkLoginRateLimit(`ip:${clientIp}`, 15);
 
+    const body = await readJson(req);
     const username = normUsername(body.username);
     const password = str(body.password, 100);
     if (!username || !password) throw new HttpError(400, 'Username and password are required.');
 
+    checkLoginRateLimit(`user:${username}`, 5);
+
     const user = await auth.findUserByUsername(username);
     if (!user || !verifyPassword(password, user.password_hash)) {
-      recordFailedLogin(clientIp);
+      recordFailedLogin(`ip:${clientIp}`);
+      recordFailedLogin(`user:${username}`);
       throw new HttpError(401, 'Invalid username or password.');
     }
 
-    resetLoginAttempts(clientIp);
+    resetLoginAttempts(`ip:${clientIp}`);
+    resetLoginAttempts(`user:${username}`);
 
     const token = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
@@ -442,6 +477,9 @@ async function api(req, res, url) {
     throw new HttpError(401, 'Unauthorized. Please sign in to staff portal.');
   }
 
+  // Only parse JSON payload after authenticating the request
+  const body = ['POST', 'PUT', 'PATCH'].includes(method) ? await readJson(req) : {};
+
   // GET /api/users (owner only)
   if (parts[0] === 'users' && parts.length === 1 && method === 'GET') {
     if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
@@ -455,6 +493,8 @@ async function api(req, res, url) {
     const uRole = body.role === 'owner' ? 'owner' : 'staff';
     const fullName = str(body.name, 100) || uName;
     if (!uName || !uPass) throw new HttpError(400, 'Username and password required.');
+    if (!USERNAME_RE.test(uName)) throw new HttpError(400, 'Username must be 3–32 characters (a-z, 0-9, ., _, -).');
+    if (uPass.length < 8) throw new HttpError(400, 'Password must be at least 8 characters.');
     if (await auth.findUserByUsername(uName)) {
       throw new HttpError(400, 'Username already exists.');
     }
@@ -465,8 +505,7 @@ async function api(req, res, url) {
   // PUT /api/users/:id (owner only - update credentials & profile)
   if (parts[0] === 'users' && parts.length === 2 && method === 'PUT') {
     if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
-    const targetId = Number(parts[1]);
-    if (!Number.isInteger(targetId)) throw new HttpError(400, 'Invalid user ID.');
+    const targetId = parseId(parts[1], 'user ID');
 
     const targetUser = await auth.findUserById(targetId);
     if (!targetUser) throw new HttpError(404, 'User not found.');
@@ -475,6 +514,14 @@ async function api(req, res, url) {
     const fullName = str(body.name, 100) || targetUser.name;
     const uRole = body.role === 'owner' || body.role === 'staff' ? body.role : targetUser.role;
     const newPass = str(body.password, 100);
+
+    if (!USERNAME_RE.test(uName)) throw new HttpError(400, 'Username must be 3–32 characters (a-z, 0-9, ., _, -).');
+    if (newPass && newPass.length < 8) throw new HttpError(400, 'Password must be at least 8 characters.');
+
+    if (targetUser.role === 'owner' && uRole !== 'owner') {
+      const ownerCount = await auth.countOwners();
+      if (ownerCount <= 1) throw new HttpError(400, 'Cannot change role: at least one owner account is required.');
+    }
 
     // Check unique username if username changed
     if (uName.toLowerCase() !== targetUser.username.toLowerCase()) {
@@ -492,13 +539,35 @@ async function api(req, res, url) {
     return send(res, 200, { id: targetId, username: uName, role: uRole, name: fullName, passwordUpdated: Boolean(newPass) });
   }
 
+  // DELETE /api/users/:id (owner only - remove staff account)
+  if (parts[0] === 'users' && parts.length === 2 && method === 'DELETE') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const targetId = parseId(parts[1], 'user ID');
+    if (targetId === currentUser.id) throw new HttpError(400, 'Cannot delete your own active account.');
+
+    const targetUser = await auth.findUserById(targetId);
+    if (!targetUser) throw new HttpError(404, 'User not found.');
+
+    if (targetUser.role === 'owner') {
+      const ownerCount = await auth.countOwners();
+      if (ownerCount <= 1) throw new HttpError(400, 'Cannot delete the last remaining owner account.');
+    }
+
+    await auth.deleteUser(targetId);
+    await auth.deleteUserSessions(targetId);
+    clearSessionCache();
+    return send(res, 200, { ok: true, id: targetId });
+  }
+
   // GET /api/customers?q=
   if (parts[0] === 'customers' && parts.length === 1 && method === 'GET') {
     if (USE_SUPABASE) {
       const q = str(url.searchParams.get('q'));
       let endpoint = '/customers?select=*,prescriptions(id,visit_date)&order=id.desc&limit=500';
       if (q) {
-        endpoint += `&or=(name.ilike.*${encodeURIComponent(q)}*,mobile.ilike.*${encodeURIComponent(q)}*,email.ilike.*${encodeURIComponent(q)}*,address.ilike.*${encodeURIComponent(q)}*)`;
+        const pgQuote = (s) => `"${s.replace(/[\\"]/g, (c) => '\\' + c)}"`;
+        const pat = encodeURIComponent(pgQuote(`*${q}*`));
+        endpoint += `&or=(name.ilike.${pat},mobile.ilike.${pat},email.ilike.${pat},address.ilike.${pat})`;
       }
       const data = await sbFetch(endpoint);
       const rows = (data || []).map((c) => {
@@ -538,7 +607,7 @@ async function api(req, res, url) {
   }
   // /api/customers/:id
   if (parts[0] === 'customers' && parts.length === 2) {
-    const id = Number(parts[1]);
+    const id = parseId(parts[1], 'customer ID');
     if (USE_SUPABASE) {
       if (method === 'GET') {
         const custs = await sbFetch(`/customers?id=eq.${id}&select=*,prescriptions(*)`);
@@ -558,6 +627,9 @@ async function api(req, res, url) {
         return send(res, 200, withCode(updated[0]));
       }
       if (method === 'DELETE') {
+        if (currentUser.role !== 'owner') {
+          throw new HttpError(403, 'Only the owner can delete a patient and their clinical history.');
+        }
         await sbFetch(`/customers?id=eq.${id}`, { method: 'DELETE' });
         return send(res, 200, { ok: true });
       }
@@ -575,36 +647,25 @@ async function api(req, res, url) {
       return send(res, 200, withCode(db.prepare('SELECT * FROM customers WHERE id=?').get(id)));
     }
     if (method === 'DELETE') {
+      if (currentUser.role !== 'owner') {
+        throw new HttpError(403, 'Only the owner can delete a patient and their clinical history.');
+      }
       db.prepare('DELETE FROM customers WHERE id=?').run(id);
       return send(res, 200, { ok: true });
     }
   }
   // POST /api/customers/:id/prescriptions
   if (parts[0] === 'customers' && parts[2] === 'prescriptions' && method === 'POST') {
-    const id = Number(parts[1]);
+    const id = parseId(parts[1], 'customer ID');
     const rx = cleanRx(body);
     if (USE_SUPABASE) {
       const custs = await sbFetch(`/customers?id=eq.${id}&select=id`);
       if (!custs || !custs.length) throw new HttpError(404, 'Customer not found.');
-      let inserted;
-      try {
-        inserted = await sbFetch('/prescriptions', {
-          method: 'POST',
-          headers: { 'Prefer': 'return=representation' },
-          body: JSON.stringify({ customer_id: id, ...rx })
-        });
-      } catch (err) {
-        if (err.message && (err.message.includes('od_va') || err.message.includes('os_va'))) {
-          const { od_va, os_va, ...fallbackRx } = rx;
-          inserted = await sbFetch('/prescriptions', {
-            method: 'POST',
-            headers: { 'Prefer': 'return=representation' },
-            body: JSON.stringify({ customer_id: id, ...fallbackRx })
-          });
-        } else {
-          throw err;
-        }
-      }
+      const inserted = await sbFetch('/prescriptions', {
+        method: 'POST',
+        headers: { 'Prefer': 'return=representation' },
+        body: JSON.stringify({ customer_id: id, ...rx })
+      });
       return send(res, 201, inserted[0]);
     }
     if (!db.prepare('SELECT 1 FROM customers WHERE id=?').get(id)) throw new HttpError(404, 'Customer not found.');
@@ -614,7 +675,7 @@ async function api(req, res, url) {
   }
   // PUT/DELETE /api/prescriptions/:id
   if (parts[0] === 'prescriptions' && parts.length === 2) {
-    const id = Number(parts[1]);
+    const id = parseId(parts[1], 'prescription ID');
     // Past checkups are medical history: staff may only change records for 48h after creation.
     if (currentUser.role !== 'owner' && (method === 'PUT' || method === 'DELETE')) {
       let createdAt = null;
@@ -636,25 +697,11 @@ async function api(req, res, url) {
     if (USE_SUPABASE) {
       if (method === 'PUT') {
         const rx = cleanRx(body);
-        let updated;
-        try {
-          updated = await sbFetch(`/prescriptions?id=eq.${id}`, {
-            method: 'PATCH',
-            headers: { 'Prefer': 'return=representation' },
-            body: JSON.stringify(rx)
-          });
-        } catch (err) {
-          if (err.message && (err.message.includes('od_va') || err.message.includes('os_va'))) {
-            const { od_va, os_va, ...fallbackRx } = rx;
-            updated = await sbFetch(`/prescriptions?id=eq.${id}`, {
-              method: 'PATCH',
-              headers: { 'Prefer': 'return=representation' },
-              body: JSON.stringify(fallbackRx)
-            });
-          } else {
-            throw err;
-          }
-        }
+        const updated = await sbFetch(`/prescriptions?id=eq.${id}`, {
+          method: 'PATCH',
+          headers: { 'Prefer': 'return=representation' },
+          body: JSON.stringify(rx)
+        });
         if (!updated || !updated.length) throw new HttpError(404, 'Prescription not found.');
         return send(res, 200, updated[0]);
       }
@@ -1032,9 +1079,25 @@ async function api(req, res, url) {
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
-    let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 1e6) { reject(new HttpError(413, 'Payload too large.')); req.destroy(); } });
-    req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch { reject(new HttpError(400, 'Invalid JSON.')); } });
+    const chunks = [];
+    let total = 0;
+    req.on('data', (c) => {
+      total += c.length;
+      if (total > 1e6) {
+        reject(new HttpError(413, 'Payload too large.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      try {
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new HttpError(400, 'Invalid JSON.'));
+      }
+    });
   });
 }
 function send(res, status, obj) {

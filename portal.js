@@ -202,7 +202,7 @@
             <button data-act="export-patient" class="btn btn-line" title="Download standalone offline record file (.html)">Save File</button>
             <button data-act="print-patient" class="btn btn-line" title="Print or save as PDF full clinical history">Print All</button>
             <button data-act="edit-customer" class="btn btn-line">Edit</button>
-            <button data-act="delete-customer" class="btn btn-danger">Delete</button>
+            ${currentUser && currentUser.role === 'owner' ? '<button data-act="delete-customer" class="btn btn-danger">Delete</button>' : ''}
           </div>
         </div>
         <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5 text-sm">
@@ -642,6 +642,10 @@
         case 'print-patient': printFullPatient(current); break;
         case 'edit-customer': openCustomerForm(current); break;
         case 'delete-customer':
+          if (!currentUser || currentUser.role !== 'owner') {
+            toast('Only the owner can delete patient records.');
+            break;
+          }
           if (confirm(`Delete ${current.name} and all their prescriptions? This cannot be undone.`)) {
             await api('/api/customers/' + current.id, 'DELETE');
             current = null; renderDetail(); await loadList(); toast('Customer deleted');
@@ -815,15 +819,18 @@
     if (details) details.removeAttribute('open');
   }
 
+  let loadedStaffUsers = [];
+
   async function loadStaffList() {
     if (!staffList) return;
     try {
       const users = await api('/api/users');
-      if (!users.length) {
+      loadedStaffUsers = users || [];
+      if (!loadedStaffUsers.length) {
         staffList.innerHTML = '<div class="p-4 text-sm text-stone-400 text-center">No accounts found.</div>';
         return;
       }
-      staffList.innerHTML = users.map(u => `
+      staffList.innerHTML = loadedStaffUsers.map(u => `
         <div class="staff-row px-4 py-3 flex items-center justify-between" data-uid="${u.id}">
           <div>
             <div class="text-sm font-medium">${esc(u.name)}</div>
@@ -844,11 +851,11 @@
     const row = staffList.querySelector(`.staff-row[data-uid="${uid}"]`);
     if (!row) return;
 
-    // Get current values from the row
-    const nameEl = row.querySelector('.text-sm.font-medium');
-    const metaEl = row.querySelector('.text-xs.text-stone-500');
-    const currentName = nameEl ? nameEl.textContent : '';
-    const currentUsername = metaEl ? metaEl.textContent.match(/@(\S+)/)?.[1] || '' : '';
+    // Use loaded user object directly rather than parsing DOM text with regex
+    const userObj = loadedStaffUsers.find(u => Number(u.id) === Number(uid));
+    const currentName = userObj ? userObj.name : '';
+    const currentUsername = userObj ? userObj.username : '';
+    const canDelete = userObj && currentUser && Number(userObj.id) !== Number(currentUser.id);
 
     const panel = document.createElement('div');
     panel.className = 'staff-edit-panel bg-stone-50 border-t border-stone-200 px-4 py-4 space-y-3';
@@ -860,14 +867,32 @@
         <div><label class="lbl">New Password <span class="text-stone-400 font-normal lowercase tracking-normal text-[10px]">(leave blank to keep)</span></label><input class="inp edit-password" type="password" placeholder="••••••••"></div>
       </div>
       <div class="edit-error text-xs text-red-600 font-medium min-h-[16px]"></div>
-      <div class="flex justify-end gap-3">
-        <button type="button" class="btn btn-line edit-cancel">Cancel</button>
-        <button type="button" class="btn btn-dark edit-save">Save Changes</button>
+      <div class="flex justify-between items-center pt-1">
+        <div>
+          ${canDelete ? '<button type="button" class="btn btn-danger edit-delete !h-8 !px-3">Remove Account</button>' : ''}
+        </div>
+        <div class="flex gap-3">
+          <button type="button" class="btn btn-line edit-cancel">Cancel</button>
+          <button type="button" class="btn btn-dark edit-save">Save Changes</button>
+        </div>
       </div>
     `;
     row.after(panel);
 
     panel.querySelector('.edit-cancel').addEventListener('click', () => panel.remove());
+    if (canDelete) {
+      panel.querySelector('.edit-delete')?.addEventListener('click', async () => {
+        if (!confirm(`Delete account "@${userObj.username}" (${userObj.name})? This will invalidate their sessions immediately.`)) return;
+        try {
+          await api('/api/users/' + uid, 'DELETE');
+          panel.remove();
+          toast(`Account "@${userObj.username}" removed.`);
+          loadStaffList();
+        } catch (e) {
+          panel.querySelector('.edit-error').textContent = e.message;
+        }
+      });
+    }
     panel.querySelector('.edit-save').addEventListener('click', async () => {
       const errEl = panel.querySelector('.edit-error');
       errEl.textContent = '';
@@ -877,6 +902,10 @@
 
       if (!newName || !newUsername) {
         errEl.textContent = 'Name and username are required.';
+        return;
+      }
+      if (newPassword && newPassword.length < 8) {
+        errEl.textContent = 'Password must be at least 8 characters.';
         return;
       }
 
@@ -929,6 +958,14 @@
     const password = $('#new_staff_pass')?.value;
     if (!name || !username || !password) {
       if (addStaffError) addStaffError.textContent = 'All fields are required.';
+      return;
+    }
+    if (!/^[a-z0-9._-]{3,32}$/i.test(username)) {
+      if (addStaffError) addStaffError.textContent = 'Username must be 3–32 characters (a-z, 0-9, ., _, -).';
+      return;
+    }
+    if (password.length < 8) {
+      if (addStaffError) addStaffError.textContent = 'Password must be at least 8 characters.';
       return;
     }
     try {
