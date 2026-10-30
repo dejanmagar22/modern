@@ -13,7 +13,7 @@
     if (g) return g;
     return '—';
   };
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => new Date().toLocaleDateString('en-CA');
 
   let customers = [];
   let current = null; // selected customer with prescriptions
@@ -256,7 +256,7 @@
     document.querySelectorAll('#rxForm select').forEach((s) => {
       const k = s.dataset.kind;
       if (k === 'sph') s.innerHTML = build(-20, 20, '—');
-      if (k === 'cyl') s.innerHTML = build(-6, 6, '—');
+      if (k === 'cyl') s.innerHTML = build(-10, 10, '—');
       if (k === 'add') {
         const o = ['<option value="">—</option>'];
         for (let v = 0.75; v <= 4 + 1e-9; v += 0.25) o.push(`<option value="${v}">+${v.toFixed(2)}</option>`);
@@ -301,14 +301,7 @@
       if (!s.value) s.value = '0';
     });
 
-    // When focused via Tab/keyboard, if empty, snap to 0.00 (PL) so arrow keys go + or - immediately
-    s.addEventListener('focus', () => {
-      if (!s.value) s.value = '0';
-    });
-
     // Keyboard navigation:
-    // Down Arrow from empty -> -0.25 (minus power)
-    // Up Arrow from empty -> +0.25 (plus power)
     // Backspace / Delete -> clear back to — (empty)
     s.addEventListener('keydown', (e) => {
       if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -370,6 +363,20 @@
     }, 60);
   }
 
+  function ensureSelectValue(selectEl, val) {
+    if (!selectEl) return;
+    if (val == null || val === '') { selectEl.value = ''; return; }
+    const strVal = String(val);
+    const exists = Array.from(selectEl.options).some(o => o.value === strVal);
+    if (!exists) {
+      const opt = document.createElement('option');
+      opt.value = strVal;
+      opt.textContent = strVal;
+      selectEl.appendChild(opt);
+    }
+    selectEl.value = strVal;
+  }
+
   function openRxForm(r, opts = {}) {
     const clone = Boolean(opts.clone);
     const f = $('#rxForm');
@@ -377,8 +384,15 @@
     f.id.value = r && !clone ? r.id : '';
     f.visit_date.value = r && !clone ? r.visit_date : today();
     if (r) {
-      ['doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd', 'notes']
-        .forEach((k) => { f[k].value = (clone && k === 'notes') ? '' : (r[k] ?? ''); });
+      ['doctor', 'notes'].forEach((k) => { f[k].value = (clone && k === 'notes') ? '' : (r[k] ?? ''); });
+      ['od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd']
+        .forEach((k) => {
+          if (f[k].tagName === 'SELECT') {
+            ensureSelectValue(f[k], r[k]);
+          } else {
+            f[k].value = r[k] ?? '';
+          }
+        });
     } else {
       // New checkup: default SPH to 0.00 (PL) so navigation starts centered at Plano
       f.od_sph.value = '0';

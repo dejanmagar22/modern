@@ -220,10 +220,14 @@ function parseId(v, label = 'ID') {
   return n;
 }
 
-function customerCode(id) {
-  return `MO-${new Date().getFullYear()}-${String(id).padStart(4, '0')}`;
+function customerCode(row) {
+  if (!row) return '';
+  const id = typeof row === 'object' ? (row.id ?? row.cid) : row;
+  const createdAt = typeof row === 'object' ? (row.created_at || row.cust_created_at) : null;
+  const year = createdAt ? String(createdAt).slice(0, 4) : new Date().getFullYear();
+  return `MO-${year}-${String(id || 0).padStart(4, '0')}`;
 }
-function withCode(row) { return row ? { ...row, code: customerCode(row.id) } : row; }
+function withCode(row) { return row ? { ...row, code: customerCode(row) } : row; }
 
 function cleanCustomer(b) {
   const name = str(b.name, 120), mobile = str(b.mobile, 30);
@@ -610,10 +614,10 @@ async function api(req, res, url) {
     const id = parseId(parts[1], 'customer ID');
     if (USE_SUPABASE) {
       if (method === 'GET') {
-        const custs = await sbFetch(`/customers?id=eq.${id}&select=*,prescriptions(*)`);
+        const custs = await sbFetch(`/customers?id=eq.${id}&select=*,prescriptions(*)&prescriptions.order=visit_date.desc,id.desc`);
         if (!custs || !custs.length) throw new HttpError(404, 'Customer not found.');
         const cust = custs[0];
-        const rx = (cust.prescriptions || []).sort((a, b) => (b.visit_date > a.visit_date ? 1 : (b.id > a.id ? 1 : -1)));
+        const rx = (cust.prescriptions || []).sort((a, b) => String(b.visit_date || '').localeCompare(String(a.visit_date || '')) || (b.id - a.id));
         return send(res, 200, { ...withCode(cust), prescriptions: rx });
       }
       if (method === 'PUT') {
@@ -745,7 +749,7 @@ async function api(req, res, url) {
       }));
     }
 
-    const exportDate = new Date().toISOString().slice(0, 10);
+    const exportDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(new Date());
     const totalRx = customersList.reduce((acc, c) => acc + (c.prescriptions ? c.prescriptions.length : 0), 0);
     const safeJson = JSON.stringify(customersList).replace(/</g, '\\u003c');
 
@@ -1041,7 +1045,7 @@ async function api(req, res, url) {
   if (parts[0] === 'export.csv' && method === 'GET') {
     let rows = [];
     if (USE_SUPABASE) {
-      const data = await sbFetch('/customers?select=id,name,age,gender,mobile,email,address,prescriptions(*)&order=id.asc');
+      const data = await sbFetch('/customers?select=id,name,age,gender,mobile,email,address,created_at,prescriptions(*)&order=id.asc');
       for (const c of (data || [])) {
         const rxs = c.prescriptions && c.prescriptions.length ? c.prescriptions : [{}];
         for (const p of rxs) {
@@ -1053,20 +1057,21 @@ async function api(req, res, url) {
             mobile: c.mobile,
             email: c.email,
             address: c.address,
+            created_at: c.created_at,
             ...p
           });
         }
       }
     } else {
       rows = db.prepare(`
-        SELECT c.id AS cid, c.name, c.age, c.gender, c.mobile, c.email, c.address, p.*
+        SELECT c.id AS cid, c.name, c.age, c.gender, c.mobile, c.email, c.address, c.created_at, p.*
         FROM customers c LEFT JOIN prescriptions p ON p.customer_id = c.id
         ORDER BY c.id, p.visit_date DESC`).all();
     }
     const head = ['Customer ID', 'Name', 'Age', 'Gender', 'Age/Sex', 'Mobile', 'Email', 'Address', ...RX_COLS];
     const lines = [head.join(',')].concat(rows.map((r) => {
       const ageSex = (r.age != null && r.age !== '') ? (r.gender ? `${r.age}y/${r.gender}` : `${r.age}y`) : (r.gender || '');
-      return [customerCode(r.cid), r.name, r.age, r.gender, ageSex, r.mobile, r.email, r.address, ...RX_COLS.map((k) => r[k])].map(csvCell).join(',');
+      return [customerCode(r), r.name, r.age, r.gender, ageSex, r.mobile, r.email, r.address, ...RX_COLS.map((k) => r[k])].map(csvCell).join(',');
     }));
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
