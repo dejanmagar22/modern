@@ -12,7 +12,6 @@ ENV PORT=8080
 # Copy application files
 COPY package.json ./
 COPY server.js ./
-COPY supabase_config.js ./
 COPY portal.html ./
 COPY portal.js ./
 COPY index.html ./

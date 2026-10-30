@@ -9,8 +9,11 @@ services:
       - NODE_ENV=production
       - PORT=8080
       - HOST=0.0.0.0
-      - SUPABASE_URL=https://xmfpjhostlaiccueyicq.supabase.co
-      - SUPABASE_KEY=sb_publishable_vnhyEkWlDMdfCyKfq-GoGA_4BVn2tXZ
+      - TRUST_PROXY=
+      - SUPABASE_URL=
+      - SUPABASE_KEY=
+      - INITIAL_OWNER_USERNAME=
+      - INITIAL_OWNER_PASSWORD=
     volumes:
       - optical_data:/app/data
 

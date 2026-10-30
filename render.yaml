@@ -10,7 +10,13 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: TRUST_PROXY
+        value: "1"
       - key: SUPABASE_URL
         value: https://xmfpjhostlaiccueyicq.supabase.co
       - key: SUPABASE_KEY
-        value: sb_publishable_vnhyEkWlDMdfCyKfq-GoGA_4BVn2tXZ
+        sync: false
+      - key: INITIAL_OWNER_USERNAME
+        value: owner
+      - key: INITIAL_OWNER_PASSWORD
+        sync: false

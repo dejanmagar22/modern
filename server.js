@@ -17,17 +17,17 @@ try {
   }
 } catch (_) {}
 
-let supabaseConfig = null;
-try {
-  supabaseConfig = require('./supabase_config.js');
-} catch (_) {}
-
-const SUPABASE_URL = process.env.SUPABASE_URL || (supabaseConfig && supabaseConfig.SUPABASE_URL);
-const SUPABASE_KEY = process.env.SUPABASE_KEY || (supabaseConfig && supabaseConfig.SUPABASE_KEY);
+// Secrets come from the environment only (or a local, git-ignored .env file) — never from tracked files.
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SUPABASE_KEY = (process.env.SUPABASE_KEY || '').trim();
 const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 if (USE_SUPABASE) {
   console.log(`[Database] Connected to Supabase Cloud: ${SUPABASE_URL}`);
+  if (SUPABASE_KEY.startsWith('sb_publishable_')) {
+    console.warn('[Security] SUPABASE_KEY is a *publishable* key. The server must use a *secret* key (sb_secret_...) '
+      + 'so Row Level Security can block direct public access to patient data. See DEPLOYMENT.md.');
+  }
 } else {
   console.log('[Database] Using Local SQLite.');
 }
@@ -121,13 +121,16 @@ db.exec(`
     name          TEXT NOT NULL,
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
   );
-  CREATE TABLE IF NOT EXISTS sessions (
-    token         TEXT PRIMARY KEY,
+  -- Sessions store only a SHA-256 hash of the cookie token, so a leaked DB file can't be replayed.
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash    TEXT PRIMARY KEY,
     user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at    INTEGER NOT NULL,
     expires_at    INTEGER NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS idx_sessions_token ON sessions(token);
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+  -- Legacy table that held plaintext session tokens.
+  DROP TABLE IF EXISTS sessions;
 `);
 
 // Safe migration for existing SQLite databases
@@ -151,21 +154,9 @@ function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
 function verifyPassword(password, combined) {
   if (!combined || !combined.includes(':')) return false;
   const [salt, hash] = combined.split(':');
-  const candidate = crypto.scryptSync(password, salt, 64).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(candidate, 'hex'));
-}
-
-// Seed default accounts if table is empty
-try {
-  const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
-  if (userCount === 0) {
-    const insertUser = db.prepare('INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)');
-    insertUser.run('admin', hashPassword('modern2026'), 'owner', 'Store Owner');
-    insertUser.run('staff', hashPassword('staff123'), 'staff', 'Clinic Staff');
-    console.log('Seeded default staff & owner accounts.');
-  }
-} catch (e) {
-  console.error('Error seeding default users:', e);
+  const expected = Buffer.from(hash, 'hex');
+  const candidate = crypto.scryptSync(password, salt, 64);
+  return expected.length === candidate.length && crypto.timingSafeEqual(expected, candidate);
 }
 
 function parseCookies(req) {
@@ -182,20 +173,13 @@ function parseCookies(req) {
   return list;
 }
 
-function getSessionUser(req) {
+function getRequestToken(req) {
   const cookies = parseCookies(req);
   let token = cookies['mo_session'];
   if (!token && req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
     token = req.headers.authorization.slice(7).trim();
   }
-  if (!token) return null;
-  const now = Date.now();
-  const session = db.prepare(`
-    SELECT s.token, u.id, u.username, u.role, u.name
-    FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token = ? AND s.expires_at > ?
-  `).get(token, now);
-  return session || null;
+  return token || null;
 }
 
 /* ---------- helpers ---------- */
@@ -253,6 +237,139 @@ function cleanRx(b) {
   return out;
 }
 
+/* ---------- staff accounts & sessions store ---------- */
+// Accounts and sessions live next to the patient data: in Supabase when it is configured (so they
+// survive restarts on hosts without a persistent disk, e.g. Render's free plan), otherwise in SQLite.
+const SESSION_TTL_MS = 7 * 86400 * 1000;
+const SESSION_CACHE_MS = 30 * 1000;
+const USER_COLS = ['username', 'password_hash', 'role', 'name'];
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const normUsername = (u) => str(u, 50).toLowerCase();
+const pickUserCols = (fields) => Object.fromEntries(Object.entries(fields).filter(([k]) => USER_COLS.includes(k)));
+const publicUser = (u) => ({ id: Number(u.id), username: u.username, role: u.role, name: u.name });
+
+const sqliteAuth = {
+  async countUsers() { return db.prepare('SELECT COUNT(*) AS c FROM users').get().c; },
+  async countOwners() { return db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'owner'").get().c; },
+  async listUsers() { return db.prepare('SELECT id, username, role, name, created_at FROM users ORDER BY id ASC').all(); },
+  async findUserByUsername(username) { return db.prepare('SELECT * FROM users WHERE username = ?').get(username) || null; },
+  async findUserById(id) { return db.prepare('SELECT * FROM users WHERE id = ?').get(id) || null; },
+  async createUser(u) {
+    const r = db.prepare('INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)')
+      .run(u.username, u.password_hash, u.role, u.name);
+    return publicUser({ id: r.lastInsertRowid, ...u });
+  },
+  async updateUser(id, fields) {
+    const f = pickUserCols(fields);
+    const keys = Object.keys(f);
+    if (keys.length) db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => f[k]), id);
+  },
+  async deleteUser(id) { db.prepare('DELETE FROM users WHERE id = ?').run(id); },
+  async createSession(tokenHash, userId, createdAt, expiresAt) {
+    db.prepare('INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(tokenHash, userId, createdAt, expiresAt);
+  },
+  async findSessionUser(tokenHash, now) {
+    return db.prepare(`
+      SELECT u.id, u.username, u.role, u.name
+      FROM auth_sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = ? AND s.expires_at > ?`).get(tokenHash, now) || null;
+  },
+  async deleteSession(tokenHash) { db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash); },
+  async deleteUserSessions(userId) { db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(userId); },
+  async purgeExpiredSessions(now) { db.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now); },
+};
+
+const supabaseAuth = {
+  async countUsers() { return (await sbFetch('/app_users?select=id')).length; },
+  async countOwners() { return (await sbFetch('/app_users?select=id&role=eq.owner')).length; },
+  async listUsers() { return sbFetch('/app_users?select=id,username,role,name,created_at&order=id.asc'); },
+  async findUserByUsername(username) {
+    const rows = await sbFetch(`/app_users?select=*&username=eq.${encodeURIComponent(username)}`);
+    return rows[0] || null;
+  },
+  async findUserById(id) {
+    const rows = await sbFetch(`/app_users?select=*&id=eq.${Number(id)}`);
+    return rows[0] || null;
+  },
+  async createUser(u) {
+    const rows = await sbFetch('/app_users', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(u) });
+    return publicUser(rows[0]);
+  },
+  async updateUser(id, fields) {
+    const f = pickUserCols(fields);
+    if (Object.keys(f).length) await sbFetch(`/app_users?id=eq.${Number(id)}`, { method: 'PATCH', body: JSON.stringify(f) });
+  },
+  async deleteUser(id) { await sbFetch(`/app_users?id=eq.${Number(id)}`, { method: 'DELETE' }); },
+  async createSession(tokenHash, userId, createdAt, expiresAt) {
+    await sbFetch('/app_sessions', {
+      method: 'POST',
+      body: JSON.stringify({ token_hash: tokenHash, user_id: userId, created_at: createdAt, expires_at: expiresAt }),
+    });
+  },
+  async findSessionUser(tokenHash, now) {
+    const rows = await sbFetch(`/app_sessions?select=app_users(id,username,role,name)&token_hash=eq.${tokenHash}&expires_at=gt.${now}`);
+    return (rows[0] && rows[0].app_users) || null;
+  },
+  async deleteSession(tokenHash) { await sbFetch(`/app_sessions?token_hash=eq.${tokenHash}`, { method: 'DELETE' }); },
+  async deleteUserSessions(userId) { await sbFetch(`/app_sessions?user_id=eq.${Number(userId)}`, { method: 'DELETE' }); },
+  async purgeExpiredSessions(now) { await sbFetch(`/app_sessions?expires_at=lte.${now}`, { method: 'DELETE' }); },
+};
+
+const auth = USE_SUPABASE ? supabaseAuth : sqliteAuth;
+
+// Short-lived cache so every API call doesn't need an extra database round-trip to validate the session.
+const sessionCache = new Map(); // tokenHash -> { user, until }
+function clearSessionCache() { sessionCache.clear(); }
+
+async function getSessionUser(req) {
+  const token = getRequestToken(req);
+  if (!token) return null;
+  const tokenHash = hashToken(token);
+  const now = Date.now();
+  const hit = sessionCache.get(tokenHash);
+  if (hit && hit.until > now) return hit.user;
+  const row = await auth.findSessionUser(tokenHash, now);
+  const user = row ? publicUser(row) : null;
+  if (user) {
+    if (sessionCache.size > 1000) sessionCache.clear();
+    sessionCache.set(tokenHash, { user, until: now + SESSION_CACHE_MS });
+  } else {
+    sessionCache.delete(tokenHash);
+  }
+  return user;
+}
+
+const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
+
+// No built-in default passwords: the first owner is created from environment variables.
+async function ensureInitialOwner() {
+  if ((await auth.countUsers()) > 0) return warnLegacyDefaultPasswords();
+  const username = normUsername(process.env.INITIAL_OWNER_USERNAME || 'owner');
+  const password = process.env.INITIAL_OWNER_PASSWORD || '';
+  if (!USERNAME_RE.test(username) || password.length < 12) {
+    console.warn('[Auth] No staff accounts exist yet. Set INITIAL_OWNER_PASSWORD (12+ characters) and optionally '
+      + 'INITIAL_OWNER_USERNAME (3-32 chars: a-z 0-9 . _ -), then restart to create the owner account.');
+    return;
+  }
+  await auth.createUser({ username, password_hash: hashPassword(password), role: 'owner', name: 'Store Owner' });
+  console.log(`[Auth] Created initial owner account "${username}".`);
+}
+
+// Older versions seeded accounts with passwords that were printed on the login page.
+async function warnLegacyDefaultPasswords() {
+  for (const [username, password] of [['admin', 'modern2026'], ['staff', 'staff123']]) {
+    const u = await auth.findUserByUsername(username);
+    if (u && verifyPassword(password, u.password_hash)) {
+      console.warn(`[Security] Account "${username}" still uses its old published default password. Change or remove it in Staff Accounts.`);
+    }
+  }
+}
+
+function sessionCookie(req, token, maxAgeSec) {
+  const isSecure = IS_PROD || req.headers['x-forwarded-proto'] === 'https';
+  return `mo_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${isSecure ? '; Secure' : ''}`;
+}
+
 /* ---------- API routes ---------- */
 const RX_COLS = ['visit_date', 'doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd', 'notes'];
 
@@ -282,11 +399,11 @@ async function api(req, res, url) {
     const clientIp = getClientIp(req);
     checkLoginRateLimit(clientIp);
 
-    const username = str(body.username, 50);
+    const username = normUsername(body.username);
     const password = str(body.password, 100);
     if (!username || !password) throw new HttpError(400, 'Username and password are required.');
 
-    const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+    const user = await auth.findUserByUsername(username);
     if (!user || !verifyPassword(password, user.password_hash)) {
       recordFailedLogin(clientIp);
       throw new HttpError(401, 'Invalid username or password.');
@@ -296,35 +413,31 @@ async function api(req, res, url) {
 
     const token = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
-    const expiresAt = now + 7 * 86400 * 1000; // 7 days
-    db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(token, user.id, now, expiresAt);
+    await auth.createSession(hashToken(token), user.id, now, now + SESSION_TTL_MS);
 
-    const isSecure = IS_PROD || req.headers['x-forwarded-proto'] === 'https';
-    res.setHeader('Set-Cookie', `mo_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 86400}${isSecure ? '; Secure' : ''}`);
-    return send(res, 200, {
-      user: { id: user.id, username: user.username, role: user.role, name: user.name }
-    });
+    res.setHeader('Set-Cookie', sessionCookie(req, token, SESSION_TTL_MS / 1000));
+    return send(res, 200, { user: publicUser(user) });
   }
 
   if (parts[0] === 'auth' && parts[1] === 'logout' && method === 'POST') {
-    const cookies = parseCookies(req);
-    const token = cookies['mo_session'];
+    const token = getRequestToken(req);
     if (token) {
-      db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+      const tokenHash = hashToken(token);
+      sessionCache.delete(tokenHash);
+      await auth.deleteSession(tokenHash);
     }
-    const isSecure = IS_PROD || req.headers['x-forwarded-proto'] === 'https';
-    res.setHeader('Set-Cookie', `mo_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${isSecure ? '; Secure' : ''}`);
+    res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
     return send(res, 200, { ok: true });
   }
 
   if (parts[0] === 'auth' && parts[1] === 'me' && method === 'GET') {
-    const user = getSessionUser(req);
+    const user = await getSessionUser(req);
     if (!user) throw new HttpError(401, 'Not authenticated.');
-    return send(res, 200, { user: { id: user.id, username: user.username, role: user.role, name: user.name } });
+    return send(res, 200, { user });
   }
 
   /* --- Protect All Remaining API Endpoints --- */
-  const currentUser = getSessionUser(req);
+  const currentUser = await getSessionUser(req);
   if (!currentUser) {
     throw new HttpError(401, 'Unauthorized. Please sign in to staff portal.');
   }
@@ -332,22 +445,21 @@ async function api(req, res, url) {
   // GET /api/users (owner only)
   if (parts[0] === 'users' && parts.length === 1 && method === 'GET') {
     if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
-    const users = db.prepare('SELECT id, username, role, name, created_at FROM users ORDER BY id ASC').all();
-    return send(res, 200, users);
+    return send(res, 200, await auth.listUsers());
   }
   // POST /api/users (owner only)
   if (parts[0] === 'users' && parts.length === 1 && method === 'POST') {
     if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
-    const uName = str(body.username, 50);
+    const uName = normUsername(body.username);
     const uPass = str(body.password, 100);
     const uRole = body.role === 'owner' ? 'owner' : 'staff';
     const fullName = str(body.name, 100) || uName;
     if (!uName || !uPass) throw new HttpError(400, 'Username and password required.');
-    if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(uName)) {
+    if (await auth.findUserByUsername(uName)) {
       throw new HttpError(400, 'Username already exists.');
     }
-    const r = db.prepare('INSERT INTO users (username, password_hash, role, name) VALUES (?, ?, ?, ?)').run(uName, hashPassword(uPass), uRole, fullName);
-    return send(res, 201, { id: r.lastInsertRowid, username: uName, role: uRole, name: fullName });
+    const created = await auth.createUser({ username: uName, password_hash: hashPassword(uPass), role: uRole, name: fullName });
+    return send(res, 201, created);
   }
 
   // PUT /api/users/:id (owner only - update credentials & profile)
@@ -356,29 +468,26 @@ async function api(req, res, url) {
     const targetId = Number(parts[1]);
     if (!Number.isInteger(targetId)) throw new HttpError(400, 'Invalid user ID.');
 
-    const targetUser = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    const targetUser = await auth.findUserById(targetId);
     if (!targetUser) throw new HttpError(404, 'User not found.');
 
-    const uName = str(body.username, 50) || targetUser.username;
+    const uName = normUsername(body.username) || targetUser.username;
     const fullName = str(body.name, 100) || targetUser.name;
     const uRole = body.role === 'owner' || body.role === 'staff' ? body.role : targetUser.role;
     const newPass = str(body.password, 100);
 
     // Check unique username if username changed
     if (uName.toLowerCase() !== targetUser.username.toLowerCase()) {
-      const existing = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(uName, targetId);
-      if (existing) throw new HttpError(400, 'Username already taken by another account.');
+      const existing = await auth.findUserByUsername(uName);
+      if (existing && Number(existing.id) !== targetId) throw new HttpError(400, 'Username already taken by another account.');
     }
 
-    if (newPass) {
-      db.prepare('UPDATE users SET username = ?, password_hash = ?, role = ?, name = ? WHERE id = ?')
-        .run(uName, hashPassword(newPass), uRole, fullName, targetId);
-      // Invalidate existing sessions for this user so they log in with the new password
-      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
-    } else {
-      db.prepare('UPDATE users SET username = ?, role = ?, name = ? WHERE id = ?')
-        .run(uName, uRole, fullName, targetId);
-    }
+    const fields = { username: uName, role: uRole, name: fullName };
+    if (newPass) fields.password_hash = hashPassword(newPass);
+    await auth.updateUser(targetId, fields);
+    // Invalidate existing sessions for this user so they log in with the new password
+    if (newPass) await auth.deleteUserSessions(targetId);
+    clearSessionCache();
 
     return send(res, 200, { id: targetId, username: uName, role: uRole, name: fullName, passwordUpdated: Boolean(newPass) });
   }
@@ -969,9 +1078,8 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
-  const hostHeader = req.headers.host || `localhost:${PORT}`;
-  const url = new URL(req.url, `http://${hostHeader}`);
   try {
+    const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) await api(req, res, url);
     else serveStatic(res, url.pathname);
   } catch (e) {
@@ -981,7 +1089,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
+server.listen(PORT, HOST, async () => {
+  try {
+    await ensureInitialOwner();
+  } catch (e) {
+    console.error('[Auth] Error initializing owner account:', e);
+  }
+  // Purge expired sessions once on startup and then hourly
+  auth.purgeExpiredSessions(Date.now()).catch(() => {});
+  setInterval(() => {
+    auth.purgeExpiredSessions(Date.now()).catch(() => {});
+  }, 3600 * 1000).unref();
+
   console.log(`\n==================================================`);
   console.log(` Modern Optical Server`);
   console.log(`--------------------------------------------------`);
@@ -991,6 +1110,11 @@ server.listen(PORT, HOST, () => {
   console.log(` Health check:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/api/health`);
   console.log(` Database:      ${USE_SUPABASE ? 'Supabase Cloud' : 'Local SQLite'}`);
   console.log(`==================================================\n`);
+});
+
+// Process-level safety net
+process.on('unhandledRejection', (reason) => {
+  console.error('[Unhandled Rejection]', reason);
 });
 
 // Graceful termination for Docker, Kubernetes, Render, Railway
