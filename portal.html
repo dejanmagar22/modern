@@ -52,7 +52,20 @@
           <span id="userName">Staff</span>
           <span id="userRole" class="text-[9px] uppercase tracking-wider text-gold font-bold ml-1"></span>
         </span>
-        <a href="/api/export.csv" class="btn btn-line hidden sm:inline-flex">Export CSV</a>
+        <button type="button" id="manageStaffBtn" class="btn btn-line hidden">Staff Accounts</button>
+        <div id="exportMenuWrap" class="relative hidden sm:inline-block">
+          <button type="button" id="exportMenuBtn" class="btn btn-line gap-1.5">Offline Backup &#9662;</button>
+          <div id="exportDropdown" class="hidden absolute right-0 mt-1 w-64 bg-white border border-stone-200 shadow-xl z-50 divide-y divide-stone-100">
+            <a href="/api/export.html" class="block px-4 py-3 hover:bg-stone-50 transition-colors">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-900">Interactive Archive (.html)</div>
+              <div class="text-[11px] text-stone-500 mt-0.5">Searchable offline viewer with OD/OS tables &amp; PDF print</div>
+            </a>
+            <a href="/api/export.csv" class="block px-4 py-3 hover:bg-stone-50 transition-colors">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-stone-900">Spreadsheet (.csv)</div>
+              <div class="text-[11px] text-stone-500 mt-0.5">Raw table for Excel or Google Sheets</div>
+            </a>
+          </div>
+        </div>
         <button type="button" id="logoutBtn" class="btn btn-line hidden">Sign Out</button>
         <a href="index.html" class="btn btn-line">Website</a>
       </div>
@@ -170,6 +183,35 @@
         <button type="submit" class="btn btn-dark">Save prescription</button>
       </div>
     </form>
+  </div>
+
+  <!-- Staff Accounts Modal (Owner Only) -->
+  <div id="staffModal" class="hidden fixed inset-0 z-40 bg-stone-950/60 backdrop-blur-sm items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg p-7 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-5">
+        <h2 class="text-xl font-light">Staff Accounts</h2>
+        <button type="button" id="staffModalClose" class="text-stone-400 hover:text-stone-900 text-2xl leading-none">&times;</button>
+      </div>
+
+      <!-- Users list -->
+      <div id="staffList" class="divide-y divide-stone-100 border border-stone-200 mb-6 max-h-[40vh] overflow-y-auto">
+        <div class="p-4 text-sm text-stone-400 text-center">Loading…</div>
+      </div>
+
+      <!-- Add New Staff -->
+      <details id="addStaffDetails" class="border border-stone-200">
+        <summary class="cursor-pointer px-4 py-3 text-[10px] font-semibold tracking-[0.12em] uppercase text-gold hover:text-stone-900 select-none">+ Add New Staff Account</summary>
+        <form id="addStaffForm" class="p-4 space-y-3 border-t border-stone-100">
+          <div><label class="lbl" for="new_staff_name">Display Name *</label><input class="inp" id="new_staff_name" name="name" required></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="lbl" for="new_staff_user">Username *</label><input class="inp" id="new_staff_user" name="username" required></div>
+            <div><label class="lbl" for="new_staff_pass">Password *</label><input class="inp" id="new_staff_pass" name="password" type="password" required></div>
+          </div>
+          <div id="addStaffError" class="text-xs text-red-600 font-medium min-h-[16px]"></div>
+          <div class="flex justify-end"><button type="submit" class="btn btn-dark">Create Account</button></div>
+        </form>
+      </details>
+    </div>
   </div>
 
   <!-- Toast -->

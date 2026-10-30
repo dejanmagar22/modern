@@ -43,12 +43,19 @@
     $('#logoutBtn')?.classList.remove('hidden');
     $('#loginScreen')?.classList.add('hidden');
     $('#portalMain')?.classList.remove('hidden');
+    // Show Staff Accounts button for owners only
+    const staffBtn = $('#manageStaffBtn');
+    if (staffBtn) {
+      if (currentUser.role === 'owner') staffBtn.classList.remove('hidden');
+      else staffBtn.classList.add('hidden');
+    }
   }
 
   function showLoginScreen() {
     currentUser = null;
     $('#userBadge')?.classList.add('hidden');
     $('#logoutBtn')?.classList.add('hidden');
+    $('#manageStaffBtn')?.classList.add('hidden');
     $('#loginScreen')?.classList.remove('hidden');
     $('#portalMain')?.classList.add('hidden');
   }
@@ -192,6 +199,8 @@
             <h2 class="text-2xl font-light mt-1">${snPrefix}${esc(c.name)}</h2>
           </div>
           <div class="flex gap-2">
+            <button data-act="export-patient" class="btn btn-line" title="Download standalone offline record file (.html)">Save File</button>
+            <button data-act="print-patient" class="btn btn-line" title="Print or save as PDF full clinical history">Print All</button>
             <button data-act="edit-customer" class="btn btn-line">Edit</button>
             <button data-act="delete-customer" class="btn btn-danger">Delete</button>
           </div>
@@ -423,6 +432,154 @@
     window.print();
   }
 
+  /* ---------- print full patient history ---------- */
+  function printFullPatient(c) {
+    const snIndex = customers.findIndex((x) => x.id === c.id);
+    const snPrefix = snIndex !== -1 ? `${snIndex + 1}. ` : '';
+    const rxs = c.prescriptions || [];
+    $('#rxCard').innerHTML = `
+      <div style="font-family:Inter,sans-serif;max-width:760px;margin:0 auto;padding:32px;color:#111">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #111;padding-bottom:12px;margin-bottom:16px">
+          <div>
+            <div style="font-size:20px;letter-spacing:.14em;font-weight:600">MODERN OPTICAL</div>
+            <div style="font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#8A6A2F;margin-top:2px">Clinical Patient History</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:12px;font-weight:600">${esc(c.code)}</div>
+            <div style="font-size:10px;color:#666">Printed on ${today()}</div>
+          </div>
+        </div>
+        <table style="width:100%;font-size:13px;margin-bottom:24px;border-collapse:collapse;background:#faf9f6;padding:12px;border:1px solid #e5e5e5">
+          <tr><td style="padding:6px 10px;color:#666;width:100px">Patient</td><td><b>${snPrefix}${esc(c.name)}</b></td><td style="color:#666;width:90px">Age / Sex</td><td><b>${fmtAgeSex(c.age, c.gender)}</b></td></tr>
+          <tr><td style="padding:6px 10px;color:#666">Mobile</td><td><b>${esc(c.mobile)}</b></td><td style="color:#666">Email</td><td>${esc(c.email) || '—'}</td></tr>
+          <tr><td style="padding:6px 10px;color:#666">Address</td><td colspan="3">${esc(c.address) || '—'}</td></tr>
+        </table>
+
+        <div style="font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:12px;color:#333">Examination History (${rxs.length})</div>
+        ${rxs.length ? rxs.map((r, i) => `
+          <div style="margin-bottom:20px;border:1px solid #111;padding:14px;page-break-inside:avoid">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px">
+              <div>
+                <span style="font-size:14px;font-weight:700">Exam Date: ${esc(r.visit_date)}</span>
+                ${i === 0 ? '<span style="font-size:9px;font-weight:700;background:#111;color:#fff;padding:2px 6px;margin-left:8px;text-transform:uppercase;letter-spacing:.1em">Latest</span>' : ''}
+              </div>
+              <div style="font-size:12px;color:#555">${r.doctor ? 'Doctor / Optometrist: <b>' + esc(r.doctor) + '</b>' : ''}</div>
+            </div>
+            <table style="width:100%;text-align:center;font-size:14px;border-collapse:collapse;border:1px solid #ccc;margin-bottom:8px">
+              <thead><tr style="background:#f5f5f5;font-size:10px;letter-spacing:.1em"><th style="padding:6px;text-align:left;width:70px"></th><th>SPH</th><th>CYL</th><th>AXIS</th><th>ADD</th><th>BCVA</th></tr></thead>
+              <tbody>
+                <tr style="border-top:1px solid #eee"><th style="padding:8px;text-align:left">OD (R)</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td><td><b>${esc(r.od_va) || '—'}</b></td></tr>
+                <tr style="border-top:1px solid #eee"><th style="padding:8px;text-align:left">OS (L)</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td><td><b>${esc(r.os_va) || '—'}</b></td></tr>
+              </tbody>
+            </table>
+            <div style="font-size:12px;color:#555;display:flex;gap:18px">
+              <span>PD: <b>${r.pd == null ? '—' : r.pd + ' mm'}</b></span>
+              ${r.notes ? `<span>Notes: ${esc(r.notes)}</span>` : ''}
+            </div>
+          </div>
+        `).join('') : '<p style="font-size:13px;color:#888">No examinations recorded yet.</p>'}
+        <p style="font-size:11px;color:#777;margin-top:30px;border-top:1px solid #ddd;padding-top:8px">Modern Optical Atelier · Kathmandu, Nepal · Inquiries: 980-4438774 · modernoptical18@gmail.com</p>
+      </div>`;
+    window.print();
+  }
+
+  /* ---------- download single patient offline file ---------- */
+  function exportSinglePatientFile(c) {
+    const rxs = c.prescriptions || [];
+    const safeName = (c.name || 'patient').replace(/[^a-z0-9]/gi, '_');
+    const fileName = `${safeName}-${c.code || 'MO'}.html`;
+    const docHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${esc(c.name)} — Modern Optical Clinical Record</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif; background: #FAF9F6; color: #1c1917; padding: 24px; line-height: 1.5; }
+    .card { max-width: 780px; margin: 0 auto; background: #fff; border: 1px solid #e7e5e4; box-shadow: 0 4px 20px rgba(0,0,0,0.06); padding: 36px; }
+    .brand { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #1c1917; padding-bottom: 16px; margin-bottom: 24px; }
+    .brand-title { font-size: 20px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; }
+    .brand-sub { font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #8A6A2F; margin-top: 3px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 18px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; background: #1c1917; color: #fff; border: none; cursor: pointer; text-decoration: none; }
+    .btn:hover { background: #44403c; }
+    .patient-box { background: #fafaf9; border: 1px solid #e7e5e4; padding: 18px; margin-bottom: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px; }
+    .lbl { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; color: #78716c; margin-bottom: 2px; }
+    .rx-box { border: 1px solid #e7e5e4; padding: 18px; margin-bottom: 18px; background: #fff; }
+    .rx-box.latest { border-color: #8A6A2F; }
+    .rx-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; border: 1px solid #e7e5e4; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 9px 8px; border: 1px solid #e7e5e4; }
+    th { background: #fafaf9; font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #78716c; }
+    th.eye { text-align: left; padding-left: 14px; font-weight: 600; color: #1c1917; }
+    .meta-row { display: flex; gap: 20px; font-size: 12px; color: #57534e; margin-top: 6px; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .card { box-shadow: none; border: none; padding: 0; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <div>
+        <div class="brand-title">Modern Optical</div>
+        <div class="brand-sub">Clinical Eyewear &amp; Refraction Atelier</div>
+      </div>
+      <div style="text-align:right">
+        <button type="button" onclick="window.print()" class="btn no-print">Print</button>
+        <div style="font-size:11px;color:#78716c;margin-top:6px">${esc(c.code)}</div>
+      </div>
+    </div>
+
+    <div class="patient-box">
+      <div><div class="lbl">Patient Name</div><strong style="font-size:16px;">${esc(c.name)}</strong></div>
+      <div><div class="lbl">Age / Sex</div><strong>${fmtAgeSex(c.age, c.gender)}</strong></div>
+      <div><div class="lbl">Mobile</div><strong>${esc(c.mobile)}</strong></div>
+      <div><div class="lbl">Email</div>${esc(c.email) || '—'}</div>
+      <div style="grid-column: span 2"><div class="lbl">Address</div>${esc(c.address) || '—'}</div>
+    </div>
+
+    <div class="lbl" style="margin-bottom:12px;font-size:11px;">Clinical Examinations (${rxs.length})</div>
+    ${rxs.map((r, i) => `
+      <div class="rx-box ${i === 0 ? 'latest' : ''}">
+        <div class="rx-head">
+          <div><strong style="font-size:14px;">Exam Date: ${esc(r.visit_date)}</strong> ${i === 0 ? '<span style="font-size:9px;background:#8A6A2F;color:#fff;padding:2px 6px;margin-left:6px;font-weight:700;text-transform:uppercase;">Latest</span>' : ''}</div>
+          <div style="font-size:12px;color:#78716c;">${r.doctor ? 'Dr: <strong>' + esc(r.doctor) + '</strong>' : ''}</div>
+        </div>
+        <table>
+          <thead><tr><th style="width:70px;text-align:left;padding-left:14px;">Eye</th><th>SPH</th><th>CYL</th><th>AXIS</th><th>ADD</th><th>BCVA</th></tr></thead>
+          <tbody>
+            <tr><th class="eye">OD (Right)</th><td>${fmt(r.od_sph)}</td><td>${fmt(r.od_cyl)}</td><td>${fmtAxis(r.od_axis)}</td><td>${r.od_add == null ? '—' : fmt(r.od_add)}</td><td><strong>${esc(r.od_va) || '—'}</strong></td></tr>
+            <tr><th class="eye">OS (Left)</th><td>${fmt(r.os_sph)}</td><td>${fmt(r.os_cyl)}</td><td>${fmtAxis(r.os_axis)}</td><td>${r.os_add == null ? '—' : fmt(r.os_add)}</td><td><strong>${esc(r.os_va) || '—'}</strong></td></tr>
+          </tbody>
+        </table>
+        <div class="meta-row">
+          <span><strong>PD:</strong> ${r.pd == null ? '—' : r.pd + ' mm'}</span>
+          ${r.notes ? `<span><strong>Notes:</strong> ${esc(r.notes)}</span>` : ''}
+        </div>
+      </div>
+    `).join('')}
+
+    <div style="font-size:11px;color:#a8a29e;margin-top:32px;border-top:1px solid #e7e5e4;padding-top:12px;text-align:center;">
+      Modern Optical Atelier · Kathmandu, Nepal · Tel: 980-4438774 · Record Generated: ${today()}
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 500);
+    toast(`Saved file: ${fileName}`);
+  }
+
   /* ---------- events ---------- */
   $('#search').addEventListener('input', () => { clearTimeout($('#search')._t); $('#search')._t = setTimeout(loadList, 200); });
   $('#newCustomerBtn').addEventListener('click', () => openCustomerForm(null));
@@ -481,6 +638,8 @@
     const rx = art ? current.prescriptions.find((r) => r.id === Number(art.dataset.rx)) : null;
     try {
       switch (b.dataset.act) {
+        case 'export-patient': exportSinglePatientFile(current); break;
+        case 'print-patient': printFullPatient(current); break;
         case 'edit-customer': openCustomerForm(current); break;
         case 'delete-customer':
           if (confirm(`Delete ${current.name} and all their prescriptions? This cannot be undone.`)) {
@@ -630,4 +789,158 @@
 
   fillSelects();
   checkAuth();
+
+  /* ========== Staff Accounts Modal (Owner Only) ========== */
+  const staffModal = $('#staffModal');
+  const staffList = $('#staffList');
+  const addStaffForm = $('#addStaffForm');
+  const addStaffError = $('#addStaffError');
+
+  function openStaffModal() {
+    if (!staffModal) return;
+    staffModal.classList.remove('hidden');
+    staffModal.style.display = 'flex';
+    loadStaffList();
+  }
+  function closeStaffModal() {
+    if (!staffModal) return;
+    staffModal.classList.add('hidden');
+    staffModal.style.display = '';
+    // Close any open edit panels
+    staffList.querySelectorAll('.staff-edit-panel').forEach(p => p.remove());
+    // Reset add form
+    if (addStaffForm) addStaffForm.reset();
+    if (addStaffError) addStaffError.textContent = '';
+    const details = $('#addStaffDetails');
+    if (details) details.removeAttribute('open');
+  }
+
+  async function loadStaffList() {
+    if (!staffList) return;
+    try {
+      const users = await api('/api/users');
+      if (!users.length) {
+        staffList.innerHTML = '<div class="p-4 text-sm text-stone-400 text-center">No accounts found.</div>';
+        return;
+      }
+      staffList.innerHTML = users.map(u => `
+        <div class="staff-row px-4 py-3 flex items-center justify-between" data-uid="${u.id}">
+          <div>
+            <div class="text-sm font-medium">${esc(u.name)}</div>
+            <div class="text-xs text-stone-500">@${esc(u.username)} · <span class="text-[9px] uppercase tracking-wider font-bold ${u.role === 'owner' ? 'text-gold' : 'text-stone-500'}">${esc(u.role)}</span></div>
+          </div>
+          <button class="staff-edit-btn text-[10px] font-semibold tracking-[0.1em] uppercase text-gold hover:text-stone-900 border border-stone-200 px-3 py-1.5 hover:border-stone-400 transition-colors" data-uid="${u.id}">Edit</button>
+        </div>
+      `).join('');
+    } catch (e) {
+      staffList.innerHTML = `<div class="p-4 text-sm text-red-600 text-center">${esc(e.message)}</div>`;
+    }
+  }
+
+  function renderEditPanel(uid) {
+    // Close any existing edit panels first
+    staffList.querySelectorAll('.staff-edit-panel').forEach(p => p.remove());
+
+    const row = staffList.querySelector(`.staff-row[data-uid="${uid}"]`);
+    if (!row) return;
+
+    // Get current values from the row
+    const nameEl = row.querySelector('.text-sm.font-medium');
+    const metaEl = row.querySelector('.text-xs.text-stone-500');
+    const currentName = nameEl ? nameEl.textContent : '';
+    const currentUsername = metaEl ? metaEl.textContent.match(/@(\S+)/)?.[1] || '' : '';
+
+    const panel = document.createElement('div');
+    panel.className = 'staff-edit-panel bg-stone-50 border-t border-stone-200 px-4 py-4 space-y-3';
+    panel.innerHTML = `
+      <div class="text-[10px] font-semibold tracking-[0.12em] uppercase text-stone-500 mb-2">Edit Account</div>
+      <div><label class="lbl">Display Name</label><input class="inp edit-name" value="${esc(currentName)}"></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="lbl">Username</label><input class="inp edit-username" value="${esc(currentUsername)}"></div>
+        <div><label class="lbl">New Password <span class="text-stone-400 font-normal lowercase tracking-normal text-[10px]">(leave blank to keep)</span></label><input class="inp edit-password" type="password" placeholder="••••••••"></div>
+      </div>
+      <div class="edit-error text-xs text-red-600 font-medium min-h-[16px]"></div>
+      <div class="flex justify-end gap-3">
+        <button type="button" class="btn btn-line edit-cancel">Cancel</button>
+        <button type="button" class="btn btn-dark edit-save">Save Changes</button>
+      </div>
+    `;
+    row.after(panel);
+
+    panel.querySelector('.edit-cancel').addEventListener('click', () => panel.remove());
+    panel.querySelector('.edit-save').addEventListener('click', async () => {
+      const errEl = panel.querySelector('.edit-error');
+      errEl.textContent = '';
+      const newName = panel.querySelector('.edit-name').value.trim();
+      const newUsername = panel.querySelector('.edit-username').value.trim();
+      const newPassword = panel.querySelector('.edit-password').value;
+
+      if (!newName || !newUsername) {
+        errEl.textContent = 'Name and username are required.';
+        return;
+      }
+
+      try {
+        const payload = { name: newName, username: newUsername };
+        if (newPassword) payload.password = newPassword;
+        const result = await api('/api/users/' + uid, 'PUT', payload);
+        panel.remove();
+        toast(result.passwordUpdated ? `${result.name} updated (password reset)` : `${result.name} updated`);
+        loadStaffList();
+      } catch (e) {
+        errEl.textContent = e.message;
+      }
+    });
+  }
+
+  // Event listeners
+  $('#manageStaffBtn')?.addEventListener('click', openStaffModal);
+  $('#staffModalClose')?.addEventListener('click', closeStaffModal);
+  staffModal?.addEventListener('click', (e) => {
+    if (e.target === staffModal) closeStaffModal();
+  });
+
+  // Offline Backup dropdown toggle
+  const exportMenuBtn = $('#exportMenuBtn');
+  const exportDropdown = $('#exportDropdown');
+  exportMenuBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    exportDropdown?.classList.toggle('hidden');
+  });
+  document.addEventListener('click', () => {
+    exportDropdown?.classList.add('hidden');
+  });
+
+  // Edit button delegation
+  staffList?.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('.staff-edit-btn');
+    if (editBtn) {
+      const uid = editBtn.dataset.uid;
+      renderEditPanel(uid);
+    }
+  });
+
+  // Add new staff form
+  addStaffForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (addStaffError) addStaffError.textContent = '';
+    const name = $('#new_staff_name')?.value.trim();
+    const username = $('#new_staff_user')?.value.trim();
+    const password = $('#new_staff_pass')?.value;
+    if (!name || !username || !password) {
+      if (addStaffError) addStaffError.textContent = 'All fields are required.';
+      return;
+    }
+    try {
+      await api('/api/users', 'POST', { name, username, password, role: 'staff' });
+      addStaffForm.reset();
+      const details = $('#addStaffDetails');
+      if (details) details.removeAttribute('open');
+      toast(`Staff account "${username}" created.`);
+      loadStaffList();
+    } catch (err) {
+      if (addStaffError) addStaffError.textContent = err.message;
+    }
+  });
+
 })();

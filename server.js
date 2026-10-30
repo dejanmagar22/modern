@@ -350,6 +350,39 @@ async function api(req, res, url) {
     return send(res, 201, { id: r.lastInsertRowid, username: uName, role: uRole, name: fullName });
   }
 
+  // PUT /api/users/:id (owner only - update credentials & profile)
+  if (parts[0] === 'users' && parts.length === 2 && method === 'PUT') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const targetId = Number(parts[1]);
+    if (!Number.isInteger(targetId)) throw new HttpError(400, 'Invalid user ID.');
+
+    const targetUser = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
+    if (!targetUser) throw new HttpError(404, 'User not found.');
+
+    const uName = str(body.username, 50) || targetUser.username;
+    const fullName = str(body.name, 100) || targetUser.name;
+    const uRole = body.role === 'owner' || body.role === 'staff' ? body.role : targetUser.role;
+    const newPass = str(body.password, 100);
+
+    // Check unique username if username changed
+    if (uName.toLowerCase() !== targetUser.username.toLowerCase()) {
+      const existing = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(uName, targetId);
+      if (existing) throw new HttpError(400, 'Username already taken by another account.');
+    }
+
+    if (newPass) {
+      db.prepare('UPDATE users SET username = ?, password_hash = ?, role = ?, name = ? WHERE id = ?')
+        .run(uName, hashPassword(newPass), uRole, fullName, targetId);
+      // Invalidate existing sessions for this user so they log in with the new password
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
+    } else {
+      db.prepare('UPDATE users SET username = ?, role = ?, name = ? WHERE id = ?')
+        .run(uName, uRole, fullName, targetId);
+    }
+
+    return send(res, 200, { id: targetId, username: uName, role: uRole, name: fullName, passwordUpdated: Boolean(newPass) });
+  }
+
   // GET /api/customers?q=
   if (parts[0] === 'customers' && parts.length === 1 && method === 'GET') {
     if (USE_SUPABASE) {
@@ -533,6 +566,321 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true });
     }
   }
+  // GET /api/export.html (Self-contained Offline Interactive Archive)
+  if (parts[0] === 'export.html' && method === 'GET') {
+    let customersList = [];
+    if (USE_SUPABASE) {
+      const data = await sbFetch('/customers?select=*,prescriptions(*)&order=id.desc');
+      customersList = (data || []).map((c) => {
+        const rxs = (c.prescriptions || []).sort((a, b) => String(b.visit_date || '').localeCompare(String(a.visit_date || '')) || (b.id - a.id));
+        return { ...withCode(c), prescriptions: rxs };
+      });
+    } else {
+      const custs = db.prepare('SELECT * FROM customers ORDER BY id DESC').all();
+      const allRxs = db.prepare('SELECT * FROM prescriptions ORDER BY visit_date DESC, id DESC').all();
+      const rxMap = new Map();
+      for (const r of allRxs) {
+        if (!rxMap.has(r.customer_id)) rxMap.set(r.customer_id, []);
+        rxMap.get(r.customer_id).push(r);
+      }
+      customersList = custs.map((c) => ({
+        ...withCode(c),
+        prescriptions: rxMap.get(c.id) || []
+      }));
+    }
+
+    const exportDate = new Date().toISOString().slice(0, 10);
+    const totalRx = customersList.reduce((acc, c) => acc + (c.prescriptions ? c.prescriptions.length : 0), 0);
+    const safeJson = JSON.stringify(customersList).replace(/</g, '\\u003c');
+
+    const htmlArchive = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Modern Optical — Offline Clinical Archive (${exportDate})</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif; background: #FAF9F6; color: #1c1917; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+    header { background: #fff; border-bottom: 1px solid #e7e5e4; position: sticky; top: 0; z-index: 20; }
+    .header-inner { max-width: 1380px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: baseline; gap: 12px; }
+    .brand-title { font-size: 14px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #0c0a09; }
+    .brand-sub { font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: #8A6A2F; border-left: 1px solid #d6d3d1; padding-left: 12px; }
+    .header-actions { display: flex; align-items: center; gap: 10px; }
+    .badge { font-size: 11px; color: #57534e; background: #f5f5f4; border: 1px solid #e7e5e4; padding: 5px 12px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; border: 1px solid #1c1917; background: #fff; color: #1c1917; cursor: pointer; text-decoration: none; transition: all 0.15s; }
+    .btn:hover { background: #1c1917; color: #fff; }
+    .btn-dark { background: #1c1917; color: #fff; }
+    .btn-dark:hover { background: #44403c; }
+    .container { max-width: 1380px; margin: 0 auto; padding: 28px 24px; }
+    .top-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+    .page-title { font-size: 26px; font-weight: 300; letter-spacing: -0.02em; }
+    .page-sub { font-size: 13px; color: #78716c; margin-top: 2px; }
+    .layout { display: grid; grid-template-columns: 400px 1fr; gap: 24px; align-items: start; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: #fff; border: 1px solid #e7e5e4; }
+    .search-box { padding: 14px; border-bottom: 1px solid #e7e5e4; }
+    .inp { width: 100%; border: 1px solid #d6d3d1; padding: 9px 12px; font-size: 13px; outline: none; background: #fff; color: #1c1917; }
+    .inp:focus { border-color: #1c1917; }
+    .meta-bar { padding: 8px 16px; font-size: 11px; color: #78716c; border-bottom: 1px solid #f5f5f4; background: #fafaf9; display: flex; justify-content: space-between; }
+    .cust-list { list-style: none; max-height: 72vh; overflow-y: auto; }
+    .cust-item { border-bottom: 1px solid #f5f5f4; }
+    .cust-btn { width: 100%; text-align: left; padding: 13px 16px; background: transparent; border: none; cursor: pointer; display: block; transition: background 0.12s; }
+    .cust-btn:hover { background: #fafaf9; }
+    .cust-btn.active { background: #f5f5f4; border-left: 3px solid #8A6A2F; padding-left: 13px; }
+    .cust-row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .cust-name { font-size: 14px; font-weight: 500; color: #1c1917; }
+    .cust-sn { color: #a8a29e; font-weight: 400; margin-right: 6px; }
+    .cust-code { font-size: 10px; letter-spacing: 0.1em; color: #a8a29e; }
+    .cust-row2 { font-size: 12px; color: #57534e; margin-top: 3px; }
+    .cust-row3 { font-size: 11px; color: #a8a29e; margin-top: 2px; }
+    .detail-head { padding: 24px; border-bottom: 1px solid #e7e5e4; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .detail-name { font-size: 22px; font-weight: 300; color: #0c0a09; }
+    .tag { display: inline-block; font-size: 11px; font-family: monospace; font-weight: 600; background: #f5f5f4; border: 1px solid #d6d3d1; padding: 2px 8px; margin-left: 8px; vertical-align: middle; }
+    .detail-meta { font-size: 13px; color: #57534e; margin-top: 6px; }
+    .detail-body { padding: 24px; }
+    .section-lbl { font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #78716c; margin-bottom: 14px; }
+    .rx-card { border: 1px solid #e7e5e4; padding: 18px; margin-bottom: 16px; background: #fff; page-break-inside: avoid; }
+    .rx-card.latest { border-color: #8A6A2F; background: #FAF9F6/40; }
+    .rx-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    .rx-date { font-size: 14px; font-weight: 600; color: #1c1917; }
+    .rx-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #fff; background: #8A6A2F; padding: 2px 7px; margin-left: 8px; }
+    .rx-doc { font-size: 12px; color: #57534e; }
+    table.rx-tbl { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; border: 1px solid #e7e5e4; background: #fff; font-variant-numeric: tabular-nums; }
+    table.rx-tbl th { background: #fafaf9; font-size: 10px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: #78716c; padding: 8px; border-bottom: 1px solid #e7e5e4; }
+    table.rx-tbl td, table.rx-tbl th.eye { padding: 9px 8px; border-top: 1px solid #f5f5f4; }
+    table.rx-tbl th.eye { text-align: left; padding-left: 14px; font-weight: 600; color: #1c1917; width: 64px; background: #fff; }
+    .rx-foot { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 10px; font-size: 12px; color: #57534e; }
+    .empty-state { padding: 48px 24px; text-align: center; font-size: 13px; color: #a8a29e; }
+    /* Print / All-Patients Directory Mode */
+    #allDirectory { display: none; }
+    body.directory-mode .layout { display: none; }
+    body.directory-mode #allDirectory { display: block; }
+    .dir-patient { background: #fff; border: 1px solid #e7e5e4; padding: 20px; margin-bottom: 20px; page-break-inside: avoid; }
+    @media print {
+      header, .search-box, .no-print { display: none !important; }
+      body { background: #fff; }
+      .container { padding: 0; max-width: 100%; }
+      .panel, .dir-patient, .rx-card { border-color: #ccc; }
+      /* When printing a single patient in interactive mode, hide the left customer list */
+      body:not(.directory-mode) .layout { display: block; }
+      body:not(.directory-mode) .layout > section:first-child { display: none !important; }
+      body:not(.directory-mode) #detailPanel { border: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-title">Modern Optical</span>
+        <span class="brand-sub">Offline Clinical Archive</span>
+      </div>
+      <div class="header-actions">
+        <span class="badge">Snapshot: <strong>${exportDate}</strong> · ${customersList.length} Patients · ${totalRx} Prescriptions</span>
+        <button type="button" id="toggleViewBtn" class="btn">View Full Ledger</button>
+        <button type="button" onclick="window.print()" class="btn btn-dark">Print</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="top-bar no-print">
+      <div>
+        <h1 class="page-title">Patient &amp; Prescription Records</h1>
+        <p class="page-sub">Standalone offline backup — works without internet in any browser. Search by name, phone, ID, or address.</p>
+      </div>
+    </div>
+
+    <!-- Interactive Split View -->
+    <div class="layout" id="splitView">
+      <section class="panel">
+        <div class="search-box">
+          <input id="search" type="search" class="inp" placeholder="Search patient name, mobile, ID, address…">
+        </div>
+        <div class="meta-bar">
+          <span id="listMeta"></span>
+          <span>Click patient to view Rx</span>
+        </div>
+        <ul id="customerList" class="cust-list"></ul>
+      </section>
+
+      <section class="panel" id="detailPanel">
+        <div class="empty-state">Select a patient from the list to view their complete clinical history.</div>
+      </section>
+    </div>
+
+    <!-- Full Ledger View (for reading all or printing all at once) -->
+    <div id="allDirectory"></div>
+  </main>
+
+  <script>
+    const DATA = ${safeJson};
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmt = (n) => (n == null || n === '' ? '—' : (Number(n) > 0 ? '+' : '') + Number(n).toFixed(2));
+    const fmtAxis = (n) => (n == null || n === '' ? '—' : n + '°');
+    const fmtAgeSex = (age, gender) => {
+      const a = (age != null && age !== '') ? age + 'y' : '';
+      const g = (gender === 'M' || gender === 'F') ? gender : '';
+      return (a && g) ? a + '/' + g : (a || g || '—');
+    };
+
+    let selectedId = DATA.length ? DATA[0].id : null;
+    let directoryMode = false;
+
+    function rxTableHtml(r) {
+      return \`
+        <table class="rx-tbl">
+          <thead>
+            <tr><th style="text-align:left;padding-left:14px;">Eye</th><th>SPH</th><th>CYL</th><th>AXIS</th><th>ADD</th><th>BCVA</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th class="eye">OD</th>
+              <td>\${fmt(r.od_sph)}</td><td>\${fmt(r.od_cyl)}</td><td>\${fmtAxis(r.od_axis)}</td><td>\${r.od_add == null ? '—' : fmt(r.od_add)}</td><td><strong>\${esc(r.od_va || '—')}</strong></td>
+            </tr>
+            <tr>
+              <th class="eye">OS</th>
+              <td>\${fmt(r.os_sph)}</td><td>\${fmt(r.os_cyl)}</td><td>\${fmtAxis(r.os_axis)}</td><td>\${r.os_add == null ? '—' : fmt(r.os_add)}</td><td><strong>\${esc(r.os_va || '—')}</strong></td>
+            </tr>
+          </tbody>
+        </table>\`;
+    }
+
+    function renderList() {
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const filtered = !q ? DATA : DATA.filter(c =>
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(c.mobile || '').toLowerCase().includes(q) ||
+        String(c.code || '').toLowerCase().includes(q) ||
+        String(c.address || '').toLowerCase().includes(q) ||
+        String(c.email || '').toLowerCase().includes(q)
+      );
+
+      document.getElementById('listMeta').textContent = \`\${filtered.length} of \${DATA.length} patients\`;
+      const listEl = document.getElementById('customerList');
+      if (!filtered.length) {
+        listEl.innerHTML = '<li class="empty-state">No matching patients found.</li>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((c, idx) => {
+        const tag = fmtAgeSex(c.age, c.gender);
+        const rxs = c.prescriptions || [];
+        const lastVisit = rxs.length ? rxs[0].visit_date : null;
+        const active = c.id === selectedId ? 'active' : '';
+        return \`
+          <li class="cust-item">
+            <button type="button" class="cust-btn \${active}" data-id="\${c.id}">
+              <div class="cust-row1">
+                <span class="cust-name"><span class="cust-sn">\${idx + 1}.</span>\${esc(c.name)}</span>
+                <span class="cust-code">\${esc(c.code)}</span>
+              </div>
+              <div class="cust-row2">\${tag !== '—' ? '<strong>' + esc(tag) + '</strong> · ' : ''}\${esc(c.mobile)}</div>
+              <div class="cust-row3">\${lastVisit ? 'Last exam ' + esc(lastVisit) : 'No exams'} · \${rxs.length} Rx</div>
+            </button>
+          </li>\`;
+      }).join('');
+    }
+
+    function renderDetail() {
+      const panel = document.getElementById('detailPanel');
+      const c = DATA.find(x => x.id === selectedId);
+      if (!c) {
+        panel.innerHTML = '<div class="empty-state">Select a patient from the list to view their clinical records.</div>';
+        return;
+      }
+      const tag = fmtAgeSex(c.age, c.gender);
+      const rxs = c.prescriptions || [];
+      panel.innerHTML = \`
+        <div class="detail-head">
+          <div>
+            <div style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:#8A6A2F;font-weight:600;margin-bottom:4px;">\${esc(c.code)}</div>
+            <h2 class="detail-name">\${esc(c.name)} \${tag !== '—' ? \`<span class="tag">\${esc(tag)}</span>\` : ''}</h2>
+            <div class="detail-meta">
+              <strong>Mobile:</strong> \${esc(c.mobile)}
+              \${c.email ? ' · <strong>Email:</strong> ' + esc(c.email) : ''}
+              \${c.address ? ' · <strong>Address:</strong> ' + esc(c.address) : ''}
+            </div>
+          </div>
+          <button type="button" onclick="window.print()" class="btn btn-dark no-print">Print Patient Record</button>
+        </div>
+        <div class="detail-body">
+          <div class="section-lbl">Prescription History (\${rxs.length})</div>
+          \${rxs.length ? rxs.map((r, i) => \`
+            <div class="rx-card \${i === 0 ? 'latest' : ''}">
+              <div class="rx-top">
+                <div>
+                  <span class="rx-date">\${esc(r.visit_date)}</span>
+                  \${i === 0 ? '<span class="rx-badge">Latest</span>' : ''}
+                </div>
+                <div class="rx-doc">\${r.doctor ? 'Optometrist / Dr: <strong>' + esc(r.doctor) + '</strong>' : ''}</div>
+              </div>
+              \${rxTableHtml(r)}
+              <div class="rx-foot">
+                <span><strong>PD:</strong> \${r.pd ? esc(r.pd) + ' mm' : '—'}</span>
+                \${r.notes ? '<span><strong>Notes:</strong> ' + esc(r.notes) + '</span>' : ''}
+              </div>
+            </div>
+          \`).join('') : '<div class="empty-state">No prescriptions recorded for this patient.</div>'}
+        </div>\`;
+    }
+
+    function renderDirectory() {
+      const dir = document.getElementById('allDirectory');
+      dir.innerHTML = DATA.map((c, idx) => {
+        const tag = fmtAgeSex(c.age, c.gender);
+        const rxs = c.prescriptions || [];
+        return \`
+          <div class="dir-patient">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid #e7e5e4;padding-bottom:10px;margin-bottom:12px;">
+              <div>
+                <strong style="font-size:16px;">\${idx + 1}. \${esc(c.name)}</strong>
+                \${tag !== '—' ? \`<span class="tag">\${esc(tag)}</span>\` : ''}
+                <span style="font-size:12px;color:#57534e;margin-left:10px;">\${esc(c.mobile)} \${c.address ? '· ' + esc(c.address) : ''}</span>
+              </div>
+              <span style="font-size:11px;color:#78716c;letter-spacing:0.1em;">\${esc(c.code)}</span>
+            </div>
+            \${rxs.length ? rxs.map(r => \`
+              <div style="margin-bottom:12px;">
+                <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Exam Date: \${esc(r.visit_date)} \${r.doctor ? '· Dr. ' + esc(r.doctor) : ''} \${r.pd ? '· PD: ' + esc(r.pd) + ' mm' : ''}</div>
+                \${rxTableHtml(r)}
+                \${r.notes ? '<div style="font-size:11px;color:#57534e;margin-top:4px;"><strong>Notes:</strong> ' + esc(r.notes) + '</div>' : ''}
+              </div>
+            \`).join('') : '<div style="font-size:12px;color:#a8a29e;">No prescriptions recorded.</div>'}
+          </div>\`;
+      }).join('');
+    }
+
+    document.getElementById('search').addEventListener('input', renderList);
+    document.getElementById('customerList').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-id]');
+      if (!btn) return;
+      selectedId = Number(btn.dataset.id);
+      renderList();
+      renderDetail();
+    });
+    document.getElementById('toggleViewBtn').addEventListener('click', (e) => {
+      directoryMode = !directoryMode;
+      document.body.classList.toggle('directory-mode', directoryMode);
+      e.target.textContent = directoryMode ? 'Interactive Split View' : 'View Full Ledger';
+      if (directoryMode) renderDirectory();
+    });
+
+    renderList();
+    renderDetail();
+  </script>
+</body>
+</html>`;
+
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Disposition': `attachment; filename="Modern-Optical-Archive-${exportDate}.html"`,
+    });
+    return res.end(htmlArchive);
+  }
+
   // GET /api/export.csv
   if (parts[0] === 'export.csv' && method === 'GET') {
     let rows = [];
