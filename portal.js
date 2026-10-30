@@ -43,11 +43,21 @@
     $('#logoutBtn')?.classList.remove('hidden');
     $('#loginScreen')?.classList.add('hidden');
     $('#portalMain')?.classList.remove('hidden');
-    // Show Staff Accounts button for owners only
+    // Show Staff Accounts and Offline Backup button for owners only
     const staffBtn = $('#manageStaffBtn');
     if (staffBtn) {
       if (currentUser.role === 'owner') staffBtn.classList.remove('hidden');
       else staffBtn.classList.add('hidden');
+    }
+    const exportWrap = $('#exportMenuWrap');
+    if (exportWrap) {
+      if (currentUser.role === 'owner') {
+        exportWrap.classList.remove('hidden');
+        exportWrap.classList.add('sm:inline-block');
+      } else {
+        exportWrap.classList.add('hidden');
+        exportWrap.classList.remove('sm:inline-block');
+      }
     }
   }
 
@@ -56,6 +66,8 @@
     $('#userBadge')?.classList.add('hidden');
     $('#logoutBtn')?.classList.add('hidden');
     $('#manageStaffBtn')?.classList.add('hidden');
+    $('#exportMenuWrap')?.classList.add('hidden');
+    $('#exportMenuWrap')?.classList.remove('sm:inline-block');
     $('#loginScreen')?.classList.remove('hidden');
     $('#portalMain')?.classList.add('hidden');
   }

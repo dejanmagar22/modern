@@ -409,8 +409,9 @@ function sessionCookie(req, token, maxAgeSec) {
 const RX_COLS = ['visit_date', 'doctor', 'od_sph', 'od_cyl', 'od_axis', 'od_add', 'od_va', 'os_sph', 'os_cyl', 'os_axis', 'os_add', 'os_va', 'pd', 'notes'];
 
 function csvCell(v) {
-  const s = v == null ? '' : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let s = v == null ? '' : String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 async function api(req, res, url) {
@@ -726,11 +727,44 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true });
     }
   }
-  // GET /api/export.html (Self-contained Offline Interactive Archive)
+  /* --- Bulk Export Helpers (Paged Supabase Fetching) --- */
+  async function fetchAllSupabaseCustomersWithRx() {
+    const PAGE_SIZE = 1000;
+    let offset = 0;
+    let all = [];
+    while (true) {
+      const batch = await sbFetch(`/customers?select=*,prescriptions(*)&order=id.desc&limit=${PAGE_SIZE}&offset=${offset}`);
+      if (!batch || !batch.length) break;
+      all = all.concat(batch);
+      if (batch.length < PAGE_SIZE) break;
+      offset += PAGE_SIZE;
+    }
+    return all;
+  }
+
+  async function fetchAllSupabaseCustomersForCsv() {
+    const PAGE_SIZE = 1000;
+    let offset = 0;
+    let all = [];
+    while (true) {
+      const batch = await sbFetch(`/customers?select=id,name,age,gender,mobile,email,address,created_at,prescriptions(*)&order=id.asc&limit=${PAGE_SIZE}&offset=${offset}`);
+      if (!batch || !batch.length) break;
+      all = all.concat(batch);
+      if (batch.length < PAGE_SIZE) break;
+      offset += PAGE_SIZE;
+    }
+    return all;
+  }
+
+  // GET /api/export.html (Self-contained Offline Interactive Archive - Owner only)
   if (parts[0] === 'export.html' && method === 'GET') {
+    if (currentUser.role !== 'owner') {
+      throw new HttpError(403, 'Owner access required for bulk ledger export.');
+    }
+    console.log(`[Export] Full ledger exported as archive HTML by @${currentUser.username} (${currentUser.name})`);
     let customersList = [];
     if (USE_SUPABASE) {
-      const data = await sbFetch('/customers?select=*,prescriptions(*)&order=id.desc');
+      const data = await fetchAllSupabaseCustomersWithRx();
       customersList = (data || []).map((c) => {
         const rxs = (c.prescriptions || []).sort((a, b) => String(b.visit_date || '').localeCompare(String(a.visit_date || '')) || (b.id - a.id));
         return { ...withCode(c), prescriptions: rxs };
@@ -1041,11 +1075,15 @@ async function api(req, res, url) {
     return res.end(htmlArchive);
   }
 
-  // GET /api/export.csv
+  // GET /api/export.csv (Owner only)
   if (parts[0] === 'export.csv' && method === 'GET') {
+    if (currentUser.role !== 'owner') {
+      throw new HttpError(403, 'Owner access required for bulk ledger export.');
+    }
+    console.log(`[Export] Full ledger exported as CSV by @${currentUser.username} (${currentUser.name})`);
     let rows = [];
     if (USE_SUPABASE) {
-      const data = await sbFetch('/customers?select=id,name,age,gender,mobile,email,address,created_at,prescriptions(*)&order=id.asc');
+      const data = await fetchAllSupabaseCustomersForCsv();
       for (const c of (data || [])) {
         const rxs = c.prescriptions && c.prescriptions.length ? c.prescriptions : [{}];
         for (const p of rxs) {
