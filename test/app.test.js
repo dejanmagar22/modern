@@ -1,0 +1,199 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Duplex } = require('node:stream');
+
+const {
+  server,
+  cleanRx,
+  cleanCustomer,
+  cleanPower,
+  cleanAxis,
+  customerCode,
+  csvCell,
+  parseId,
+  hashPassword,
+  verifyPassword
+} = require('../server.js');
+
+test('cleanPower and cleanAxis validations', () => {
+  // Power steps of 0.25 within -20 to 20
+  assert.equal(cleanPower(-1.25, 'SPH', -20, 20, 0.25), -1.25);
+  assert.equal(cleanPower(0, 'SPH', -20, 20, 0.25), 0);
+  assert.equal(cleanPower(null, 'SPH', -20, 20, 0.25), null);
+
+  assert.throws(() => cleanPower(-21, 'SPH', -20, 20, 0.25), /between -20 and 20/);
+  assert.throws(() => cleanPower(20.5, 'SPH', -20, 20, 0.25), /between -20 and 20/);
+  assert.throws(() => cleanPower(1.15, 'SPH', -20, 20, 0.25), /in 0.25 steps/);
+
+  // Axis requires CYL and must be 1-180
+  assert.equal(cleanAxis(90, -1.0, 'OD'), 90);
+  assert.equal(cleanAxis(null, null, 'OD'), null);
+  assert.throws(() => cleanAxis(null, -1.0, 'OD'), /axis is required when cylinder is set/);
+  assert.throws(() => cleanAxis(181, -1.0, 'OD'), /whole number 1–180/);
+  assert.throws(() => cleanAxis(0, -1.0, 'OD'), /whole number 1–180/);
+});
+
+test('cleanCustomer validates patient data', () => {
+  const valid = cleanCustomer({
+    name: '  Sita Sharma  ',
+    mobile: '+977 9801234567',
+    age: '28',
+    gender: 'f',
+    email: 'sita@example.com',
+    address: 'Kathmandu'
+  });
+  assert.equal(valid.name, 'Sita Sharma');
+  assert.equal(valid.gender, 'F');
+  assert.equal(valid.age, 28);
+  assert.equal(valid.mobile, '+977 9801234567');
+
+  assert.throws(() => cleanCustomer({ name: '', mobile: '9801234567' }), /Name is required/);
+  assert.throws(() => cleanCustomer({ name: 'Hari', mobile: '123' }), /valid mobile number/);
+  assert.throws(() => cleanCustomer({ name: 'Hari', mobile: '9801234567', age: 150 }), /Age must be 0–120/);
+});
+
+test('cleanRx validates complete prescription fields', () => {
+  const rx = cleanRx({
+    visit_date: '2026-10-31',
+    doctor: 'Dr. Thapa',
+    od_sph: '-2.50',
+    od_cyl: '-0.75',
+    od_axis: '180',
+    od_add: '1.25',
+    od_va: '6/6',
+    os_sph: '0.00',
+    os_cyl: '',
+    os_axis: '',
+    os_add: '',
+    os_va: '6/6',
+    pd: '63.0',
+    notes: 'Anti-reflective coating'
+  });
+
+  assert.equal(rx.visit_date, '2026-10-31');
+  assert.equal(rx.od_sph, -2.5);
+  assert.equal(rx.od_cyl, -0.75);
+  assert.equal(rx.od_axis, 180);
+  assert.equal(rx.os_sph, 0);
+  assert.equal(rx.os_cyl, null);
+  assert.equal(rx.os_axis, null);
+  assert.equal(rx.pd, 63);
+
+  assert.throws(() => cleanRx({ visit_date: 'invalid-date' }), /Visit date is required/);
+});
+
+test('csvCell prevents spreadsheet formula injection while preserving numbers', () => {
+  // String starting with = + - @ \t \r gets prepended with '
+  assert.equal(csvCell('=HYPERLINK("http://evil.com")'), `"'=HYPERLINK(""http://evil.com"")"`);
+  assert.equal(csvCell('@ALERT'), `'@ALERT`);
+  assert.equal(csvCell('@SUM(1,2)'), `"'@SUM(1,2)"`);
+  assert.equal(csvCell('+CMD'), `'+CMD`);
+  assert.equal(csvCell('-CMD'), `'-CMD`);
+
+  // Real numbers (like negative lens powers) are not prefixed with quote
+  assert.equal(csvCell(-2.25), '-2.25');
+  assert.equal(csvCell(0), '0');
+
+  // Commas, quotes, newlines are correctly escaped
+  assert.equal(csvCell('Hello, World'), '"Hello, World"');
+  assert.equal(csvCell('Line1\r\nLine2'), '"Line1\r\nLine2"');
+});
+
+test('customerCode produces persistent year from created_at', () => {
+  const code2025 = customerCode({ id: 5, created_at: '2025-04-12 10:00:00' });
+  const code2026 = customerCode({ id: 5, created_at: '2026-08-20T08:30:00Z' });
+  assert.equal(code2025, 'MO-2025-0005');
+  assert.equal(code2026, 'MO-2026-0005');
+});
+
+test('parseId helper strictly validates positive integers', () => {
+  assert.equal(parseId('12'), 12);
+  assert.equal(parseId(45), 45);
+  assert.throws(() => parseId('abc'), /Invalid ID/);
+  assert.throws(() => parseId('-5'), /Invalid ID/);
+  assert.throws(() => parseId('3.14'), /Invalid ID/);
+});
+
+test('password hashing and constant-time verification', () => {
+  const hash = hashPassword('Secur3P@ssw0rd');
+  assert.ok(hash.includes(':'));
+  assert.ok(verifyPassword('Secur3P@ssw0rd', hash));
+  assert.ok(!verifyPassword('WrongPass', hash));
+  assert.ok(!verifyPassword('', hash));
+  assert.ok(!verifyPassword('Secur3P@ssw0rd', 'malformed_hash'));
+});
+
+test('prescription sort comparator correctly orders dates across all permutations', () => {
+  const base = [
+    { id: 1, visit_date: '2026-10-01' },
+    { id: 2, visit_date: '2024-01-01' },
+    { id: 3, visit_date: '2025-03-03' },
+    { id: 4, visit_date: '2023-02-02' }
+  ];
+  const perms = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
+
+  for (const p of perms(base)) {
+    const sorted = [...p].sort((a, b) => String(b.visit_date || '').localeCompare(String(a.visit_date || '')) || (b.id - a.id));
+    assert.equal(sorted[0].visit_date, '2026-10-01');
+    assert.equal(sorted[1].visit_date, '2025-03-03');
+    assert.equal(sorted[2].visit_date, '2024-01-01');
+    assert.equal(sorted[3].visit_date, '2023-02-02');
+  }
+});
+
+// Helper for sending in-process HTTP requests to the server instance
+function executeRequest(reqRaw) {
+  return new Promise((resolve) => {
+    let responseData = '';
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        resolve(responseData);
+      }
+    };
+
+    const socket = new Duplex({
+      read() {},
+      write(chunk, _enc, cb) {
+        responseData += chunk.toString();
+        cb();
+        if (responseData.includes('0\r\n\r\n') || (responseData.includes('\r\n\r\n') && responseData.includes('Content-Length:'))) {
+          finish();
+        }
+      }
+    });
+    socket.remoteAddress = '127.0.0.1';
+    socket.setTimeout = () => socket;
+    socket.setNoDelay = () => socket;
+    socket.setKeepAlive = () => socket;
+    socket.destroySoon = () => socket.destroy();
+    socket.on('finish', finish);
+    socket.on('close', finish);
+
+    server.emit('connection', socket);
+    socket.push(reqRaw);
+
+    setTimeout(finish, 600);
+  });
+}
+
+test('HTTP server responds to /api/health with status ok', async () => {
+  const raw = 'GET /api/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n';
+  const res = await executeRequest(raw);
+  assert.ok(res.includes('200 OK'));
+  assert.ok(res.includes('"status":"ok"'));
+});
+
+test('HTTP server handles malformed Host header safely without crashing (C3)', async () => {
+  const raw = 'GET /api/health HTTP/1.1\r\nHost: [\r\nConnection: close\r\n\r\n';
+  const res = await executeRequest(raw);
+  assert.ok(res.includes('200 OK'));
+});
+
+test('Protected API routes require authentication and reject unauthenticated requests', async () => {
+  const raw = 'GET /api/customers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n';
+  const res = await executeRequest(raw);
+  assert.ok(res.includes('401 Unauthorized'));
+  assert.ok(res.includes('Unauthorized. Please sign in to staff portal.'));
+});

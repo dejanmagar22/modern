@@ -1195,47 +1195,64 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, async () => {
-  try {
-    await ensureInitialOwner();
-  } catch (e) {
-    console.error('[Auth] Error initializing owner account:', e);
-  }
-  // Purge expired sessions once on startup and then hourly
-  auth.purgeExpiredSessions(Date.now()).catch(() => {});
-  setInterval(() => {
+if (require.main === module) {
+  server.listen(PORT, HOST, async () => {
+    try {
+      await ensureInitialOwner();
+    } catch (e) {
+      console.error('[Auth] Error initializing owner account:', e);
+    }
+    // Purge expired sessions once on startup and then hourly
     auth.purgeExpiredSessions(Date.now()).catch(() => {});
-  }, 3600 * 1000).unref();
+    setInterval(() => {
+      auth.purgeExpiredSessions(Date.now()).catch(() => {});
+    }, 3600 * 1000).unref();
 
-  console.log(`\n==================================================`);
-  console.log(` Modern Optical Server`);
-  console.log(`--------------------------------------------------`);
-  console.log(` Environment:   ${IS_PROD ? 'Production' : 'Development'}`);
-  console.log(` Listening on:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
-  console.log(` Staff portal:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/portal.html`);
-  console.log(` Health check:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/api/health`);
-  console.log(` Database:      ${USE_SUPABASE ? 'Supabase Cloud' : 'Local SQLite'}`);
-  console.log(`==================================================\n`);
-});
-
-// Process-level safety net
-process.on('unhandledRejection', (reason) => {
-  console.error('[Unhandled Rejection]', reason);
-});
-
-// Graceful termination for Docker, Kubernetes, Render, Railway
-function gracefulShutdown(signal) {
-  console.log(`\nReceived ${signal}. Shutting down gracefully...`);
-  server.close(() => {
-    try { db.close(); } catch (_) {}
-    console.log('Server and database connections successfully closed.');
-    process.exit(0);
+    console.log(`\n==================================================`);
+    console.log(` Modern Optical Server`);
+    console.log(`--------------------------------------------------`);
+    console.log(` Environment:   ${IS_PROD ? 'Production' : 'Development'}`);
+    console.log(` Listening on:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+    console.log(` Staff portal:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/portal.html`);
+    console.log(` Health check:  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/api/health`);
+    console.log(` Database:      ${USE_SUPABASE ? 'Supabase Cloud' : 'Local SQLite'}`);
+    console.log(`==================================================\n`);
   });
-  setTimeout(() => {
-    console.error('Forced shutdown due to timeout.');
-    process.exit(1);
-  }, 5000).unref();
+
+  // Process-level safety net
+  process.on('unhandledRejection', (reason) => {
+    console.error('[Unhandled Rejection]', reason);
+  });
+
+  // Graceful termination for Docker, Kubernetes, Render, Railway
+  function gracefulShutdown(signal) {
+    console.log(`\nReceived ${signal}. Shutting down gracefully...`);
+    server.close(() => {
+      try { db.close(); } catch (_) {}
+      console.log('Server and database connections successfully closed.');
+      process.exit(0);
+    });
+    setTimeout(() => {
+      console.error('Forced shutdown due to timeout.');
+      process.exit(1);
+    }, 5000).unref();
+  }
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+module.exports = {
+  server,
+  db,
+  auth,
+  cleanRx,
+  cleanCustomer,
+  cleanPower,
+  cleanAxis,
+  customerCode,
+  csvCell,
+  parseId,
+  hashPassword,
+  verifyPassword
+};
