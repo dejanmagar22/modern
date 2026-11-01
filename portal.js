@@ -107,6 +107,27 @@
     }
   });
 
+  // Password visibility toggles
+  function wirePasswordToggle(buttonSelector, inputSelector, root = document) {
+    const btn = typeof buttonSelector === 'string' ? $(buttonSelector, root) : buttonSelector;
+    const inp = typeof inputSelector === 'string' ? $(inputSelector, root) : inputSelector;
+    if (!btn || !inp) return;
+    btn.addEventListener('click', () => {
+      const isPass = inp.type === 'password';
+      inp.type = isPass ? 'text' : 'password';
+      btn.setAttribute('aria-label', isPass ? 'Hide password' : 'Show password');
+      btn.querySelector('.eyeIcon')?.classList.toggle('hidden', isPass);
+      btn.querySelector('.eyeSlashIcon')?.classList.toggle('hidden', !isPass);
+      const mainEye = btn.querySelector('#eyeIcon');
+      const mainSlash = btn.querySelector('#eyeSlashIcon');
+      if (mainEye) mainEye.classList.toggle('hidden', isPass);
+      if (mainSlash) mainSlash.classList.toggle('hidden', !isPass);
+    });
+  }
+
+  wirePasswordToggle('#toggleLoginPass', '#login_pass');
+  wirePasswordToggle('#toggleNewStaffPass', '#new_staff_pass');
+
   // Handle Logout
   $('#logoutBtn')?.addEventListener('click', async () => {
     try {
@@ -890,7 +911,21 @@
       <div><label class="lbl">Display Name</label><input class="inp edit-name" value="${esc(currentName)}"></div>
       <div class="grid grid-cols-2 gap-3">
         <div><label class="lbl">Username</label><input class="inp edit-username" value="${esc(currentUsername)}"></div>
-        <div><label class="lbl">New Password <span class="text-stone-400 font-normal lowercase tracking-normal text-[10px]">(leave blank to keep)</span></label><input class="inp edit-password" type="password" placeholder="••••••••"></div>
+        <div>
+          <label class="lbl">New Password <span class="text-stone-400 font-normal lowercase tracking-normal text-[10px]">(leave blank to keep)</span></label>
+          <div class="relative flex items-center">
+            <input class="inp edit-password pr-9" type="password" placeholder="••••••••">
+            <button type="button" class="edit-toggle-pass absolute right-0 pr-2.5 h-full flex items-center text-stone-400 hover:text-stone-700 transition-colors focus:outline-none" aria-label="Show password">
+              <svg class="eyeIcon w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+              <svg class="eyeSlashIcon w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
       <div class="edit-error text-xs text-red-600 font-medium min-h-[16px]"></div>
       <div class="flex justify-between items-center pt-1">
@@ -904,6 +939,8 @@
       </div>
     `;
     row.after(panel);
+
+    wirePasswordToggle(panel.querySelector('.edit-toggle-pass'), panel.querySelector('.edit-password'), panel);
 
     panel.querySelector('.edit-cancel').addEventListener('click', () => panel.remove());
     if (canDelete) {
