@@ -1157,6 +1157,10 @@ const PUBLIC_FILES = new Set(['/index.html', '/portal.html', '/portal.js']);
 
 function serveStatic(res, pathname) {
   if (pathname === '/') pathname = '/index.html';
+  // Friendly shortcuts without .html: /portal, /login, /admin, /staff
+  if (['/portal', '/login', '/admin', '/staff'].includes(pathname.toLowerCase())) {
+    pathname = '/portal.html';
+  }
   const decoded = decodeURIComponent(pathname);
   // Only expose the website files and the assets folder — never server.js or data/.
   if (!PUBLIC_FILES.has(decoded) && !decoded.startsWith('/assets/')) {
