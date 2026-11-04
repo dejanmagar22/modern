@@ -450,17 +450,10 @@
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
         
         <!-- Card 1: Designer Sunglasses -->
-        <div class="bg-[#F8F7F2] p-8 lg:p-10 rounded-sm border border-stone-200/80 hover:border-stone-400/80 transition-all duration-300 hover:shadow-lg flex flex-col justify-between group">
+        <div onclick="document.getElementById('collections')?.scrollIntoView({ behavior: 'smooth' });" class="bg-[#F8F7F2] p-8 lg:p-10 rounded-sm border border-stone-200/80 hover:border-stone-400/80 transition-all duration-300 hover:shadow-lg flex flex-col justify-between group cursor-pointer">
           <div>
             <!-- Icon Box (Designer Sunglasses) -->
-            <button 
-              type="button"
-              id="sunglasses-icon-badge"
-              onclick="this.classList.toggle('is-active')"
-              aria-label="Designer Sunglasses"
-              title="Click or hover to interact"
-              class="w-12 h-12 rounded-sm bg-stone-200/50 flex items-center justify-center text-stone-800 mb-8 group-hover:bg-stone-900 group-hover:text-white transition-colors duration-300 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-900"
-            >
+            <div class="w-12 h-12 rounded-sm bg-stone-200/50 flex items-center justify-center text-stone-800 mb-8 group-hover:bg-stone-900 group-hover:text-white transition-colors duration-300">
               <!-- Sunglasses Graphic -->
               <svg class="sunglass-svg w-5 h-5 transition-all duration-300 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 <!-- Eyewear Browline / Top Frame -->
@@ -479,12 +472,12 @@
                 <line class="sunglass-glare" x1="5.4" y1="12.4" x2="8" y2="15" />
                 <line class="sunglass-glare" x1="14.4" y1="12.4" x2="17" y2="15" />
               </svg>
-            </button>
+            </div>
 
             <span class="text-[10px] font-semibold tracking-ultrawide uppercase text-stone-400 block mb-2">
               SEASONAL FRAMES
             </span>
-            <h3 class="text-lg sm:text-xl font-normal text-stone-950 mb-4">
+            <h3 class="text-lg sm:text-xl font-normal text-stone-950 mb-4 group-hover:text-atelier-gold transition-colors duration-300">
               Designer Sunglasses
             </h3>
             <p class="text-xs sm:text-[13px] text-stone-600 font-light leading-relaxed mb-8">
@@ -492,7 +485,7 @@
             </p>
           </div>
 
-          <a href="#collections" class="inline-flex items-center gap-2 text-[11px] font-bold tracking-ultrawide uppercase text-stone-900 group-hover:text-atelier-gold transition-colors pt-4 border-t border-stone-200">
+          <a href="#collections" onclick="event.preventDefault(); event.stopPropagation(); document.getElementById('collections')?.scrollIntoView({ behavior: 'smooth' });" class="inline-flex items-center gap-2 text-[11px] font-bold tracking-ultrawide uppercase text-stone-900 group-hover:text-atelier-gold transition-colors pt-4 border-t border-stone-200">
             <span>EXPLORE SUNWEAR</span>
             <svg class="w-3.5 h-3.5 transform group-hover:translate-x-1.5 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14 5l7 7m0 0l-7 7m7-7H3" />
