@@ -1172,11 +1172,19 @@ function serveStatic(res, pathname) {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     const ext = path.extname(file).toLowerCase();
     const isImage = ['.jpg', '.jpeg', '.png', '.webp', '.svg', '.ico'].includes(ext);
-    const cacheControl = isImage ? 'public, max-age=86400, stale-while-revalidate=604800' : 'no-cache';
-    res.writeHead(200, {
+    const isProtectedHtml = decoded === '/portal.html';
+    const cacheControl = isProtectedHtml
+      ? 'no-store, no-cache, must-revalidate, max-age=0'
+      : (isImage ? 'public, max-age=86400, stale-while-revalidate=604800' : 'no-cache');
+    const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': cacheControl,
-    });
+    };
+    if (isProtectedHtml) {
+      headers['Pragma'] = 'no-cache';
+      headers['Expires'] = '0';
+    }
+    res.writeHead(200, headers);
     res.end(buf);
   });
 }

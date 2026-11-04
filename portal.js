@@ -63,13 +63,22 @@
 
   function showLoginScreen() {
     currentUser = null;
+    current = null;
+    customers = [];
     $('#userBadge')?.classList.add('hidden');
     $('#logoutBtn')?.classList.add('hidden');
     $('#manageStaffBtn')?.classList.add('hidden');
     $('#exportMenuWrap')?.classList.add('hidden');
     $('#exportMenuWrap')?.classList.remove('sm:inline-block');
+    $('#customerModal')?.classList.add('hidden');
+    $('#rxModal')?.classList.add('hidden');
+    $('#staffModal')?.classList.add('hidden');
     $('#loginScreen')?.classList.remove('hidden');
     $('#portalMain')?.classList.add('hidden');
+    if ($('#customerList')) $('#customerList').innerHTML = '';
+    if ($('#detail')) $('#detail').innerHTML = '<div class="p-10 text-center text-sm text-stone-400">Select a customer, or add a new one.</div>';
+    if ($('#search')) $('#search').value = '';
+    if ($('#login_pass')) $('#login_pass').value = '';
   }
 
   async function checkAuth() {
@@ -77,9 +86,15 @@
       const data = await api('/api/auth/me');
       currentUser = data.user;
       showAuthenticatedState();
+      // Ensure there's a login state behind the dashboard in the history stack
+      if (!history.state || history.state.view !== 'dashboard') {
+        history.replaceState({ view: 'login' }, '', window.location.href);
+        history.pushState({ view: 'dashboard' }, '', window.location.href);
+      }
       await loadList();
     } catch (_) {
       showLoginScreen();
+      history.replaceState({ view: 'login' }, '', window.location.href);
     }
   }
 
@@ -98,12 +113,37 @@
       currentUser = data.user;
       showAuthenticatedState();
       toast(`Signed in as ${currentUser.name || currentUser.username}`);
+      // Push the dashboard state so Back button pops back to login
+      history.pushState({ view: 'dashboard' }, '', window.location.href);
       await loadList();
     } catch (err) {
       errBox.textContent = err.message || 'Invalid username or password.';
     } finally {
       btn.disabled = false;
       btn.textContent = 'Sign In →';
+    }
+  });
+
+  // Handle Back Button navigation: lock session and return to login screen
+  window.addEventListener('popstate', async (event) => {
+    if (event.state?.view !== 'dashboard') {
+      if (currentUser) {
+        try {
+          await api('/api/auth/logout', 'POST');
+        } catch (_) {}
+        showLoginScreen();
+        history.replaceState({ view: 'login' }, '', window.location.href);
+        toast('Session locked on Back navigation. Please sign in again.');
+      } else {
+        showLoginScreen();
+      }
+    }
+  });
+
+  // Protect against bfcache (Back-Forward Cache)
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      checkAuth();
     }
   });
 
@@ -134,7 +174,7 @@
       await api('/api/auth/logout', 'POST');
     } catch (_) {}
     showLoginScreen();
-    $('#login_pass').value = '';
+    history.replaceState({ view: 'login' }, '', window.location.href);
     toast('Signed out successfully.');
   });
 
