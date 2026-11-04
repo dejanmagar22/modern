@@ -577,41 +577,17 @@
     <div class="max-w-[1400px] mx-auto px-6 sm:px-10 lg:px-14">
       
       <!-- Section Header with Carousel Controls -->
-      <div class="flex items-end justify-between mb-12">
-        <div>
-          <span class="text-[11px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-2">
-            CURATED SELECTION
-          </span>
-          <h2 class="text-2xl sm:text-3xl lg:text-4xl font-normal tracking-tight text-stone-950">
-            Modern Optical Specials
-          </h2>
-        </div>
-
-        <!-- Carousel Navigation Controls -->
-        <div class="flex items-center gap-2">
-          <button 
-            onclick="scrollProducts('left')" 
-            aria-label="Previous product" 
-            class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <button 
-            onclick="scrollProducts('right')" 
-            aria-label="Next product" 
-            class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-        </div>
+      <div class="mb-12">
+        <span class="text-[11px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-2">
+          CURATED SELECTION
+        </span>
+        <h2 class="text-2xl sm:text-3xl lg:text-4xl font-normal tracking-tight text-stone-950">
+          Modern Optical Specials
+        </h2>
       </div>
 
-      <!-- Products Grid / Scroll Container -->
-      <div id="productGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 overflow-x-auto scroll-smooth pb-4">
+      <!-- Products Grid -->
+      <div id="productGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 pb-4">
         
         <!-- Product 1: The Alabaster Aviator -->
         <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col">
@@ -1153,17 +1129,6 @@
   <!-- JAVASCRIPT LOGIC                                                          -->
   <!-- ========================================================================= -->
   <script>
-    // Product Carousel Navigation
-    function scrollProducts(direction) {
-      const container = document.getElementById('productGrid');
-      const scrollAmount = 380;
-      if (direction === 'left') {
-        container.scrollBy({ left: -scrollAmount, behavior: 'smooth' });
-      } else {
-        container.scrollBy({ left: scrollAmount, behavior: 'smooth' });
-      }
-    }
-
     // Modal Toggle
     function toggleAppointmentModal() {
       const modal = document.getElementById('appointmentModal');
