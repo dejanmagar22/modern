@@ -168,6 +168,23 @@
   wirePasswordToggle('#toggleLoginPass', '#login_pass');
   wirePasswordToggle('#toggleNewStaffPass', '#new_staff_pass');
 
+  // Leaving the portal (logo / Website button) ends the session, so pressing Back asks for credentials again
+  document.querySelectorAll('header a[href="index.html"]').forEach((link) => {
+    link.addEventListener('click', async (e) => {
+      if (!currentUser) return; // not signed in: normal navigation
+      e.preventDefault();
+      const target = link.getAttribute('href');
+      try {
+        await Promise.race([
+          fetch('/api/auth/logout', { method: 'POST', keepalive: true }),
+          new Promise((resolve) => setTimeout(resolve, 1500)),
+        ]);
+      } catch (_) {}
+      showLoginScreen();
+      window.location.href = target;
+    });
+  });
+
   // Handle Logout
   $('#logoutBtn')?.addEventListener('click', async () => {
     try {
