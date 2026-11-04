@@ -61,10 +61,44 @@
     }
   }
 
+  const TAB_AUTH_KEY = 'mo_tab_auth';
+  const tabChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('mo_portal_tab') : null;
+  if (tabChannel) {
+    tabChannel.addEventListener('message', (e) => {
+      if (e.data === 'PING_ACTIVE_TAB' && currentUser) {
+        tabChannel.postMessage('TAB_ALREADY_ACTIVE');
+      }
+    });
+  }
+
+  function hasAnotherActiveTab() {
+    if (!tabChannel) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      let resolved = false;
+      const onMsg = (e) => {
+        if (e.data === 'TAB_ALREADY_ACTIVE' && !resolved) {
+          resolved = true;
+          tabChannel.removeEventListener('message', onMsg);
+          resolve(true);
+        }
+      };
+      tabChannel.addEventListener('message', onMsg);
+      tabChannel.postMessage('PING_ACTIVE_TAB');
+      setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          tabChannel.removeEventListener('message', onMsg);
+          resolve(false);
+        }
+      }, 60);
+    });
+  }
+
   function showLoginScreen() {
     currentUser = null;
     current = null;
     customers = [];
+    try { sessionStorage.removeItem(TAB_AUTH_KEY); } catch (_) {}
     $('#userBadge')?.classList.add('hidden');
     $('#logoutBtn')?.classList.add('hidden');
     $('#manageStaffBtn')?.classList.add('hidden');
@@ -83,6 +117,14 @@
 
   async function checkAuth() {
     try {
+      // Require explicit login per browser tab (new tabs have empty sessionStorage)
+      let tabAuthorized = false;
+      try { tabAuthorized = sessionStorage.getItem(TAB_AUTH_KEY) === '1'; } catch (_) {}
+      if (!tabAuthorized || (await hasAnotherActiveTab())) {
+        showLoginScreen();
+        history.replaceState({ view: 'login' }, '', window.location.href);
+        return;
+      }
       const data = await api('/api/auth/me');
       currentUser = data.user;
       showAuthenticatedState();
@@ -111,6 +153,7 @@
       const password = $('#login_pass').value;
       const data = await api('/api/auth/login', 'POST', { username, password });
       currentUser = data.user;
+      try { sessionStorage.setItem(TAB_AUTH_KEY, '1'); } catch (_) {}
       showAuthenticatedState();
       toast(`Signed in as ${currentUser.name || currentUser.username}`);
       // Push the dashboard state so Back button pops back to login
