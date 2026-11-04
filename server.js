@@ -1075,12 +1075,12 @@ async function api(req, res, url) {
     return res.end(htmlArchive);
   }
 
-  // GET /api/export.csv (Owner only)
-  if (parts[0] === 'export.csv' && method === 'GET') {
+  // GET /api/export.csv and /api/export.xls (Owner only)
+  if ((parts[0] === 'export.csv' || parts[0] === 'export.xls') && method === 'GET') {
     if (currentUser.role !== 'owner') {
       throw new HttpError(403, 'Owner access required for bulk ledger export.');
     }
-    console.log(`[Export] Full ledger exported as CSV by @${currentUser.username} (${currentUser.name})`);
+    console.log(`[Export] Full ledger exported as ${parts[0] === 'export.xls' ? 'Excel' : 'CSV'} by @${currentUser.username} (${currentUser.name})`);
     let rows = [];
     if (USE_SUPABASE) {
       const data = await fetchAllSupabaseCustomersForCsv();
@@ -1107,9 +1107,41 @@ async function api(req, res, url) {
         ORDER BY c.id, p.visit_date DESC`).all();
     }
     const head = ['Customer ID', 'Name', 'Age', 'Gender', 'Age/Sex', 'Mobile', 'Email', 'Address', ...RX_COLS];
+    const ageSexOf = (r) => (r.age != null && r.age !== '') ? (r.gender ? `${r.age}y/${r.gender}` : `${r.age}y`) : (r.gender || '');
+
+    if (parts[0] === 'export.xls') {
+      // Excel-friendly workbook (HTML table): readable headers, set column widths, phone numbers and dates kept as text
+      const nice = ['Customer ID', 'Name', 'Age', 'Gender', 'Age/Sex', 'Mobile', 'Email', 'Address', 'Exam Date', 'Doctor',
+        'OD SPH', 'OD CYL', 'OD AXIS', 'OD ADD', 'OD BCVA', 'OS SPH', 'OS CYL', 'OS AXIS', 'OS ADD', 'OS BCVA', 'PD (mm)', 'Notes'];
+      const widths = [105, 150, 45, 55, 65, 100, 190, 190, 90, 130, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 260];
+      const textCols = new Set([0, 5, 8]); // ID, mobile, exam date -> text so Excel never turns them into 9.86E+09 or ####
+      const xe = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const safe = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v)) ? `'${v}` : v;
+      const bodyRows = rows.map((r) => {
+        const vals = [customerCode(r), r.name, r.age, r.gender, ageSexOf(r), r.mobile, r.email, r.address, ...RX_COLS.map((k) => r[k])];
+        return '<tr>' + vals.map((v, i) => {
+          const style = textCols.has(i) ? ' style="mso-number-format:\'\\@\'"' : '';
+          return `<td${style}>${xe(safe(v))}</td>`;
+        }).join('') + '</tr>';
+      }).join('\n');
+      const html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">'
+        + '<head><meta charset="utf-8"><style>'
+        + 'table{border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt}'
+        + 'th{background:#1c1917;color:#fff;font-weight:bold;text-align:left;padding:6px 8px;border:1px solid #444}'
+        + 'td{padding:4px 8px;border:1px solid #d6d3d1;vertical-align:top;text-align:left}'
+        + '</style></head><body><table>'
+        + '<colgroup>' + widths.map((w) => `<col width="${w}">`).join('') + '</colgroup>'
+        + '<tr>' + nice.map((h) => `<th>${xe(h)}</th>`).join('') + '</tr>\n'
+        + bodyRows + '</table></body></html>';
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.ms-excel; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="modern-optical-customers.xls"',
+      });
+      return res.end('\uFEFF' + html);
+    }
+
     const lines = [head.join(',')].concat(rows.map((r) => {
-      const ageSex = (r.age != null && r.age !== '') ? (r.gender ? `${r.age}y/${r.gender}` : `${r.age}y`) : (r.gender || '');
-      return [customerCode(r), r.name, r.age, r.gender, ageSex, r.mobile, r.email, r.address, ...RX_COLS.map((k) => r[k])].map(csvCell).join(',');
+      return [customerCode(r), r.name, r.age, r.gender, ageSexOf(r), r.mobile, r.email, r.address, ...RX_COLS.map((k) => r[k])].map(csvCell).join(',');
     }));
     res.writeHead(200, {
       'Content-Type': 'text/csv; charset=utf-8',
