@@ -154,6 +154,16 @@ db.exec(`
     expires_at    INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
+
+  CREATE TABLE IF NOT EXISTS showcase_frames (
+    slot        INTEGER PRIMARY KEY,
+    category    TEXT NOT NULL,
+    tag         TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    details     TEXT,
+    image_url   TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  );
   -- Legacy table that held plaintext session tokens.
   DROP TABLE IF EXISTS sessions;
 `);
@@ -352,6 +362,104 @@ const supabaseAuth = {
 
 const auth = USE_SUPABASE ? supabaseAuth : sqliteAuth;
 
+/* ---------- homepage showcase frames store ---------- */
+const DEFAULT_SHOWCASE = [
+  { slot: 1, category: 'sunwear', tag: 'SUNWEAR', name: 'The Alabaster Aviator', details: 'Curated seasonal sunwear with premium polarized optics', image_url: 'assets/images/product-aviator.jpg' },
+  { slot: 2, category: 'sunwear', tag: 'SUNWEAR', name: 'Architectural Round Sunglasses', details: 'Beveled browline with UV400 gradient tint', image_url: 'assets/images/sunglass-round.jpg' },
+  { slot: 3, category: 'sunwear', tag: 'SUNWEAR', name: 'Tortoise Pantos Sunglasses', details: 'Vintage keyhole bridge with anti-glare finish', image_url: 'assets/images/sunglass-tortoise.jpg' },
+  { slot: 4, category: 'optical', tag: 'POWER FRAME', name: 'Lumina Titanium Frame', details: 'Ultra-light Japanese beta-titanium diopter optics', image_url: 'assets/images/product-titanium.jpg' },
+  { slot: 5, category: 'optical', tag: 'POWER FRAME', name: 'Crystal Acetate Optical', details: 'Clear champagne acetate with custom core wire', image_url: 'assets/images/product-crystal.jpg' },
+  { slot: 6, category: 'optical', tag: 'POWER FRAME', name: 'Matte Square Power Frame', details: 'Architectural square profile for high-index lenses', image_url: 'assets/images/product-matte-square.jpg' }
+];
+
+const sqliteShowcase = {
+  async getShowcase() {
+    const rows = db.prepare('SELECT slot, category, tag, name, details, image_url, updated_at FROM showcase_frames ORDER BY slot ASC').all();
+    if (!rows.length) {
+      const now = new Date().toISOString();
+      for (const item of DEFAULT_SHOWCASE) {
+        db.prepare('INSERT OR IGNORE INTO showcase_frames (slot, category, tag, name, details, image_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(item.slot, item.category, item.tag, item.name, item.details, item.image_url, now);
+      }
+      return DEFAULT_SHOWCASE;
+    }
+    return rows;
+  },
+  async updateSlot(slot, fields) {
+    const existing = db.prepare('SELECT slot FROM showcase_frames WHERE slot = ?').get(slot);
+    const now = new Date().toISOString();
+    if (!existing) {
+      db.prepare('INSERT INTO showcase_frames (slot, category, tag, name, details, image_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(slot, fields.category || (slot <= 3 ? 'sunwear' : 'optical'), fields.tag, fields.name, fields.details, fields.image_url, now);
+    } else {
+      db.prepare('UPDATE showcase_frames SET tag = ?, name = ?, details = ?, image_url = ?, updated_at = ? WHERE slot = ?')
+        .run(fields.tag, fields.name, fields.details, fields.image_url, now, slot);
+    }
+    return db.prepare('SELECT slot, category, tag, name, details, image_url, updated_at FROM showcase_frames WHERE slot = ?').get(slot);
+  },
+  async resetSlot(slot) {
+    const def = DEFAULT_SHOWCASE.find((d) => d.slot === Number(slot));
+    if (!def) return null;
+    return this.updateSlot(slot, def);
+  }
+};
+
+const supabaseShowcase = {
+  async getShowcase() {
+    try {
+      const rows = await sbFetch('/showcase_frames?select=slot,category,tag,name,details,image_url,updated_at&order=slot.asc');
+      if (Array.isArray(rows) && rows.length >= 6) return rows;
+      if (Array.isArray(rows)) {
+        const existingSlots = new Set(rows.map((r) => r.slot));
+        const now = new Date().toISOString();
+        for (const item of DEFAULT_SHOWCASE) {
+          if (!existingSlots.has(item.slot)) {
+            await sbFetch('/showcase_frames', {
+              method: 'POST',
+              headers: { Prefer: 'return=representation' },
+              body: JSON.stringify({ ...item, updated_at: now })
+            }).catch(() => {});
+          }
+        }
+        const fresh = await sbFetch('/showcase_frames?select=slot,category,tag,name,details,image_url,updated_at&order=slot.asc').catch(() => null);
+        if (fresh && fresh.length) return fresh;
+      }
+      return sqliteShowcase.getShowcase();
+    } catch (_) {
+      return sqliteShowcase.getShowcase();
+    }
+  },
+  async updateSlot(slot, fields) {
+    try {
+      const payload = {
+        slot: Number(slot),
+        category: fields.category || (slot <= 3 ? 'sunwear' : 'optical'),
+        tag: fields.tag,
+        name: fields.name,
+        details: fields.details || '',
+        image_url: fields.image_url,
+        updated_at: new Date().toISOString()
+      };
+      const rows = await sbFetch('/showcase_frames', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify(payload)
+      });
+      await sqliteShowcase.updateSlot(slot, fields).catch(() => {});
+      return (rows && rows[0]) || payload;
+    } catch (_) {
+      return sqliteShowcase.updateSlot(slot, fields);
+    }
+  },
+  async resetSlot(slot) {
+    const def = DEFAULT_SHOWCASE.find((d) => d.slot === Number(slot));
+    if (!def) return null;
+    return this.updateSlot(slot, def);
+  }
+};
+
+const showcase = USE_SUPABASE ? supabaseShowcase : sqliteShowcase;
+
 // Short-lived cache so every API call doesn't need an extra database round-trip to validate the session.
 const sessionCache = new Map(); // tokenHash -> { user, until }
 function clearSessionCache() { sessionCache.clear(); }
@@ -427,6 +535,12 @@ async function api(req, res, url) {
       database: USE_SUPABASE ? 'supabase' : 'sqlite',
       version: '1.0.0'
     });
+  }
+
+  /* --- Public Showcase Frames Route --- */
+  if (parts[0] === 'showcase' && parts.length === 1 && method === 'GET') {
+    const items = await showcase.getShowcase();
+    return send(res, 200, items);
   }
 
   /* --- Public Authentication Routes --- */
@@ -562,6 +676,38 @@ async function api(req, res, url) {
     await auth.deleteUserSessions(targetId);
     clearSessionCache();
     return send(res, 200, { ok: true, id: targetId });
+  }
+
+  // PUT /api/showcase/:slot (owner only - update featured homepage frame)
+  if (parts[0] === 'showcase' && parts.length === 2 && method === 'PUT') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const slot = parseId(parts[1], 'showcase slot');
+    if (slot < 1 || slot > 6) throw new HttpError(400, 'Slot must be between 1 and 6.');
+    const name = str(body.name, 100).trim();
+    if (!name) throw new HttpError(400, 'Frame name is required.');
+    const tag = str(body.tag, 50).trim() || (slot <= 3 ? 'SUNWEAR' : 'POWER FRAME');
+    const details = str(body.details, 255).trim();
+    const imageUrl = typeof body.image_url === 'string' ? body.image_url.trim() : '';
+    if (!imageUrl) throw new HttpError(400, 'Image is required.');
+    if (imageUrl.length > 500000) throw new HttpError(400, 'Image payload too large (max 500KB).');
+
+    const updated = await showcase.updateSlot(slot, {
+      tag,
+      name,
+      details,
+      image_url: imageUrl,
+      category: slot <= 3 ? 'sunwear' : 'optical'
+    });
+    return send(res, 200, updated);
+  }
+
+  // POST /api/showcase/:slot/reset (owner only - reset slot to default)
+  if (parts[0] === 'showcase' && parts.length === 3 && parts[2] === 'reset' && method === 'POST') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const slot = parseId(parts[1], 'showcase slot');
+    if (slot < 1 || slot > 6) throw new HttpError(400, 'Slot must be between 1 and 6.');
+    const reset = await showcase.resetSlot(slot);
+    return send(res, 200, reset);
   }
 
   // GET /api/customers?q=
@@ -1152,13 +1298,13 @@ async function api(req, res, url) {
   throw new HttpError(404, 'Unknown API route.');
 }
 
-function readJson(req) {
+function readJson(req, maxBytes = 2e6) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     req.on('data', (c) => {
       total += c.length;
-      if (total > 1e6) {
+      if (total > maxBytes) {
         reject(new HttpError(413, 'Payload too large.'));
         req.destroy();
         return;
@@ -1290,6 +1436,8 @@ module.exports = {
   server,
   db,
   auth,
+  showcase,
+  DEFAULT_SHOWCASE,
   cleanRx,
   cleanCustomer,
   cleanPower,

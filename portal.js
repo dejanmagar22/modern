@@ -43,11 +43,16 @@
     $('#logoutBtn')?.classList.remove('hidden');
     $('#loginScreen')?.classList.add('hidden');
     $('#portalMain')?.classList.remove('hidden');
-    // Show Staff Accounts and Offline Backup button for owners only
+    // Show Staff Accounts, Showcase Frames, and Offline Backup button for owners only
     const staffBtn = $('#manageStaffBtn');
     if (staffBtn) {
       if (currentUser.role === 'owner') staffBtn.classList.remove('hidden');
       else staffBtn.classList.add('hidden');
+    }
+    const showcaseBtn = $('#manageShowcaseBtn');
+    if (showcaseBtn) {
+      if (currentUser.role === 'owner') showcaseBtn.classList.remove('hidden');
+      else showcaseBtn.classList.add('hidden');
     }
     const exportWrap = $('#exportMenuWrap');
     if (exportWrap) {
@@ -102,11 +107,14 @@
     $('#userBadge')?.classList.add('hidden');
     $('#logoutBtn')?.classList.add('hidden');
     $('#manageStaffBtn')?.classList.add('hidden');
+    $('#manageShowcaseBtn')?.classList.add('hidden');
     $('#exportMenuWrap')?.classList.add('hidden');
     $('#exportMenuWrap')?.classList.remove('sm:inline-block');
     $('#customerModal')?.classList.add('hidden');
     $('#rxModal')?.classList.add('hidden');
     $('#staffModal')?.classList.add('hidden');
+    $('#showcaseModal')?.classList.add('hidden');
+    if ($('#showcaseModal')) $('#showcaseModal').style.display = '';
     $('#loginScreen')?.classList.remove('hidden');
     $('#portalMain')?.classList.add('hidden');
     if ($('#customerList')) $('#customerList').innerHTML = '';
@@ -1141,6 +1149,276 @@
     } catch (err) {
       if (addStaffError) addStaffError.textContent = err.message;
     }
+  });
+
+  /* ---------- Homepage Showcase Management (Owner Only) ---------- */
+  const showcaseModal = $('#showcaseModal');
+  const showcaseContainer = $('#showcaseContainer');
+  const tabSunwearBtn = $('#tabSunwearBtn');
+  const tabOpticalBtn = $('#tabOpticalBtn');
+  let loadedShowcase = [];
+  let activeShowcaseCategory = 'sunwear';
+  const newUploadedImages = {}; // slot -> base64 dataUrl
+
+  function compressImage(file, maxDimension = 900, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type.startsWith('image/')) {
+        return reject(new Error('Please select a valid image file.'));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Failed to decode image.'));
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxDimension || height > maxDimension) {
+            if (width > height) {
+              height = Math.round((height * maxDimension) / width);
+              width = maxDimension;
+            } else {
+              width = Math.round((width * maxDimension) / height);
+              height = maxDimension;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let dataUrl = canvas.toDataURL('image/webp', quality);
+          if (!dataUrl.startsWith('data:image/webp')) {
+            dataUrl = canvas.toDataURL('image/jpeg', quality);
+          }
+          resolve(dataUrl);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openShowcaseModal() {
+    if (!showcaseModal) return;
+    showcaseModal.classList.remove('hidden');
+    showcaseModal.style.display = 'flex';
+    setCategoryTab('sunwear');
+    loadShowcase();
+  }
+
+  function closeShowcaseModal() {
+    if (!showcaseModal) return;
+    showcaseModal.classList.add('hidden');
+    showcaseModal.style.display = '';
+  }
+
+  function setCategoryTab(category) {
+    activeShowcaseCategory = category;
+    if (category === 'sunwear') {
+      tabSunwearBtn?.classList.add('border-stone-950', 'text-stone-950');
+      tabSunwearBtn?.classList.remove('border-transparent', 'text-stone-400');
+      tabOpticalBtn?.classList.remove('border-stone-950', 'text-stone-950');
+      tabOpticalBtn?.classList.add('border-transparent', 'text-stone-400');
+    } else {
+      tabOpticalBtn?.classList.add('border-stone-950', 'text-stone-950');
+      tabOpticalBtn?.classList.remove('border-transparent', 'text-stone-400');
+      tabSunwearBtn?.classList.remove('border-stone-950', 'text-stone-950');
+      tabSunwearBtn?.classList.add('border-transparent', 'text-stone-400');
+    }
+    renderShowcaseCards();
+  }
+
+  async function loadShowcase() {
+    if (!showcaseContainer) return;
+    try {
+      showcaseContainer.innerHTML = '<div class="p-8 text-center text-sm text-stone-400 col-span-3">Loading showcase slots…</div>';
+      const items = await api('/api/showcase');
+      loadedShowcase = Array.isArray(items) ? items : [];
+      renderShowcaseCards();
+    } catch (e) {
+      showcaseContainer.innerHTML = `<div class="p-8 text-center text-sm text-red-600 col-span-3">Failed to load showcase: ${esc(e.message)}</div>`;
+    }
+  }
+
+  function renderShowcaseCards() {
+    if (!showcaseContainer) return;
+    const items = loadedShowcase.filter(item => item.category === activeShowcaseCategory);
+    if (!items.length) {
+      showcaseContainer.innerHTML = '<div class="p-8 text-center text-sm text-stone-400 col-span-3">No slots available for this section.</div>';
+      return;
+    }
+
+    showcaseContainer.innerHTML = items.map(item => {
+      const displayImg = newUploadedImages[item.slot] || item.image_url;
+      return `
+        <div class="bg-white border border-stone-200 p-5 flex flex-col justify-between rounded-sm shadow-xs" data-slot="${item.slot}">
+          <div>
+            <div class="flex items-center justify-between pb-3 border-b border-stone-100 mb-3">
+              <span class="text-xs font-semibold tracking-wider uppercase text-stone-900">Slot ${item.slot}</span>
+              <span class="text-[9px] uppercase tracking-wider text-gold font-bold">${esc(item.category)}</span>
+            </div>
+
+            <!-- Image Preview Box -->
+            <div class="relative aspect-[4/3] bg-stone-100 border border-stone-200 overflow-hidden mb-2 rounded-sm group">
+              <span class="preview-badge absolute top-2 left-2 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm">
+                ${esc(item.tag || 'FEATURED')}
+              </span>
+              <img src="${esc(displayImg)}" alt="${esc(item.name)}" class="preview-img w-full h-full object-cover object-center" />
+            </div>
+
+            <!-- Upload Photo Button -->
+            <input type="file" accept="image/*" class="slot-file-input hidden" id="file_slot_${item.slot}">
+            <label for="file_slot_${item.slot}" class="btn btn-line !h-7 !px-2.5 !text-[9px] w-full cursor-pointer text-center block">
+              Choose Photo
+            </label>
+            <div class="slot-compression-meta text-[10px] text-stone-400 text-center mt-1">Auto-optimized to fast-loading WebP</div>
+
+            <div class="space-y-3 mt-4">
+              <div>
+                <label class="lbl">Tag / Badge</label>
+                <input class="inp !py-1.5 !text-xs slot-tag" value="${esc(item.tag || '')}" placeholder="e.g. SUNWEAR, POWER FRAME, NEW">
+              </div>
+              <div>
+                <label class="lbl">Frame Name *</label>
+                <input class="inp !py-1.5 !text-xs slot-name" value="${esc(item.name || '')}" placeholder="e.g. The Alabaster Aviator">
+              </div>
+              <div>
+                <label class="lbl">Details / Description</label>
+                <textarea class="inp !py-1.5 !text-xs slot-details" rows="2" placeholder="e.g. Handcrafted titanium frame with UV400 polarized lenses.">${esc(item.details || '')}</textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-stone-100 mt-4">
+            <div class="slot-msg text-xs min-h-[18px] mb-2 font-medium"></div>
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" class="btn btn-line !h-8 !px-3 !text-[9px] text-stone-400 hover:text-red-700 hover:border-red-600 slot-reset-btn" title="Revert to original default">
+                Reset
+              </button>
+              <button type="button" class="btn btn-dark !h-8 !px-4 !text-[10px] slot-save-btn">
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    // Attach slot listeners
+    items.forEach(item => {
+      const card = showcaseContainer.querySelector(`[data-slot="${item.slot}"]`);
+      if (!card) return;
+
+      const fileInput = card.querySelector('.slot-file-input');
+      const previewImg = card.querySelector('.preview-img');
+      const previewBadge = card.querySelector('.preview-badge');
+      const tagInput = card.querySelector('.slot-tag');
+      const nameInput = card.querySelector('.slot-name');
+      const detailsInput = card.querySelector('.slot-details');
+      const metaEl = card.querySelector('.slot-compression-meta');
+      const msgEl = card.querySelector('.slot-msg');
+      const saveBtn = card.querySelector('.slot-save-btn');
+      const resetBtn = card.querySelector('.slot-reset-btn');
+
+      // Live tag badge update
+      tagInput.addEventListener('input', () => {
+        previewBadge.textContent = tagInput.value.trim().toUpperCase() || 'FEATURED';
+      });
+
+      // Photo upload with canvas compression
+      fileInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-stone-500';
+        msgEl.textContent = 'Compressing image…';
+        try {
+          const webpData = await compressImage(file, 900, 0.85);
+          newUploadedImages[item.slot] = webpData;
+          previewImg.src = webpData;
+          const origKb = (file.size / 1024).toFixed(0);
+          const webpKb = (Math.round(webpData.length * 0.75) / 1024).toFixed(0);
+          metaEl.textContent = `Optimized: ${origKb}KB → ${webpKb}KB WebP`;
+          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-emerald-700';
+          msgEl.textContent = 'Photo ready to save.';
+        } catch (err) {
+          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-red-600';
+          msgEl.textContent = err.message;
+        }
+      });
+
+      // Save handler
+      saveBtn.addEventListener('click', async () => {
+        msgEl.textContent = '';
+        const name = nameInput.value.trim();
+        const tag = tagInput.value.trim();
+        const details = detailsInput.value.trim();
+        if (!name) {
+          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-red-600';
+          msgEl.textContent = 'Frame name is required.';
+          nameInput.focus();
+          return;
+        }
+
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving…';
+
+        try {
+          const payload = {
+            name,
+            tag,
+            details,
+            category: item.category
+          };
+          if (newUploadedImages[item.slot]) {
+            payload.image_url = newUploadedImages[item.slot];
+          }
+
+          const updated = await api(`/api/showcase/${item.slot}`, 'PUT', payload);
+          // Update local state
+          const idx = loadedShowcase.findIndex(s => s.slot === item.slot);
+          if (idx !== -1) loadedShowcase[idx] = updated;
+          delete newUploadedImages[item.slot];
+
+          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-emerald-700';
+          msgEl.textContent = 'Saved successfully!';
+          toast(`Slot ${item.slot} ("${name}") updated.`);
+        } catch (err) {
+          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-red-600';
+          msgEl.textContent = err.message;
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Save Changes';
+        }
+      });
+
+      // Reset handler
+      resetBtn.addEventListener('click', async () => {
+        if (!confirm(`Reset Slot ${item.slot} to its original factory default?`)) return;
+        resetBtn.disabled = true;
+        try {
+          const resetItem = await api(`/api/showcase/${item.slot}/reset`, 'POST');
+          const idx = loadedShowcase.findIndex(s => s.slot === item.slot);
+          if (idx !== -1) loadedShowcase[idx] = resetItem;
+          delete newUploadedImages[item.slot];
+          renderShowcaseCards();
+          toast(`Slot ${item.slot} restored to default.`);
+        } catch (err) {
+          alert('Failed to reset slot: ' + err.message);
+        } finally {
+          resetBtn.disabled = false;
+        }
+      });
+    });
+  }
+
+  // Showcase events
+  $('#manageShowcaseBtn')?.addEventListener('click', openShowcaseModal);
+  $('#showcaseModalClose')?.addEventListener('click', closeShowcaseModal);
+  tabSunwearBtn?.addEventListener('click', () => setCategoryTab('sunwear'));
+  tabOpticalBtn?.addEventListener('click', () => setCategoryTab('optical'));
+  showcaseModal?.addEventListener('click', (e) => {
+    if (e.target === showcaseModal) closeShowcaseModal();
   });
 
 })();

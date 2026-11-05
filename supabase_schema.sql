@@ -75,6 +75,23 @@ ALTER TABLE public.prescriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_sessions ENABLE ROW LEVEL SECURITY;
 
+-- 4. Homepage Showcase Frames (Owner-managed featured slots)
+CREATE TABLE IF NOT EXISTS public.showcase_frames (
+    slot INTEGER PRIMARY KEY,
+    category TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    name TEXT NOT NULL,
+    details TEXT,
+    image_url TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+ALTER TABLE public.showcase_frames ENABLE ROW LEVEL SECURITY;
+
+-- Public visitors can read the showcase frames on the landing page
+DROP POLICY IF EXISTS "Public can view showcase" ON public.showcase_frames;
+CREATE POLICY "Public can view showcase" ON public.showcase_frames FOR SELECT USING (true);
+
 -- Drop insecure public policies so anonymous direct requests cannot access tables
 DROP POLICY IF EXISTS "Enable all access for api key" ON public.customers;
 DROP POLICY IF EXISTS "Enable all access for api key" ON public.prescriptions;
