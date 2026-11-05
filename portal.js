@@ -1216,15 +1216,15 @@
   function setCategoryTab(category) {
     activeShowcaseCategory = category;
     if (category === 'sunwear') {
-      tabSunwearBtn?.classList.add('border-stone-950', 'text-stone-950');
-      tabSunwearBtn?.classList.remove('border-transparent', 'text-stone-400');
-      tabOpticalBtn?.classList.remove('border-stone-950', 'text-stone-950');
-      tabOpticalBtn?.classList.add('border-transparent', 'text-stone-400');
+      tabSunwearBtn?.classList.add('bg-stone-950', 'text-white', 'shadow-xs');
+      tabSunwearBtn?.classList.remove('text-stone-600', 'bg-transparent');
+      tabOpticalBtn?.classList.remove('bg-stone-950', 'text-white', 'shadow-xs');
+      tabOpticalBtn?.classList.add('text-stone-600', 'bg-transparent');
     } else {
-      tabOpticalBtn?.classList.add('border-stone-950', 'text-stone-950');
-      tabOpticalBtn?.classList.remove('border-transparent', 'text-stone-400');
-      tabSunwearBtn?.classList.remove('border-stone-950', 'text-stone-950');
-      tabSunwearBtn?.classList.add('border-transparent', 'text-stone-400');
+      tabOpticalBtn?.classList.add('bg-stone-950', 'text-white', 'shadow-xs');
+      tabOpticalBtn?.classList.remove('text-stone-600', 'bg-transparent');
+      tabSunwearBtn?.classList.remove('bg-stone-950', 'text-white', 'shadow-xs');
+      tabSunwearBtn?.classList.add('text-stone-600', 'bg-transparent');
     }
     renderShowcaseCards();
   }
@@ -1232,68 +1232,125 @@
   async function loadShowcase() {
     if (!showcaseContainer) return;
     try {
-      showcaseContainer.innerHTML = '<div class="p-8 text-center text-sm text-stone-400 col-span-3">Loading showcase slots…</div>';
+      showcaseContainer.innerHTML = '<div class="p-12 text-center text-sm text-stone-400 col-span-3">Loading showcase slots…</div>';
       const items = await api('/api/showcase');
       loadedShowcase = Array.isArray(items) ? items : [];
       renderShowcaseCards();
     } catch (e) {
-      showcaseContainer.innerHTML = `<div class="p-8 text-center text-sm text-red-600 col-span-3">Failed to load showcase: ${esc(e.message)}</div>`;
+      showcaseContainer.innerHTML = `<div class="p-12 text-center text-sm text-red-600 col-span-3">Failed to load showcase: ${esc(e.message)}</div>`;
     }
   }
+
+  const PRESET_TAGS = {
+    sunwear: ['SUNWEAR', 'NEW ARRIVAL', 'POLARIZED', 'LIMITED EDITION'],
+    optical: ['POWER FRAME', 'TITANIUM', 'BLUE-CUT', 'BEST SELLER']
+  };
 
   function renderShowcaseCards() {
     if (!showcaseContainer) return;
     const items = loadedShowcase.filter(item => item.category === activeShowcaseCategory);
     if (!items.length) {
-      showcaseContainer.innerHTML = '<div class="p-8 text-center text-sm text-stone-400 col-span-3">No slots available for this section.</div>';
+      showcaseContainer.innerHTML = '<div class="p-12 text-center text-sm text-stone-400 col-span-3">No slots available for this section.</div>';
       return;
     }
 
     showcaseContainer.innerHTML = items.map(item => {
       const displayImg = newUploadedImages[item.slot] || item.image_url;
+      const isOptical = item.category === 'optical';
+      const badgeStyle = isOptical
+        ? 'bg-white/95 backdrop-blur-sm text-stone-900 border border-stone-200 shadow-2xs'
+        : 'bg-stone-950/85 backdrop-blur-sm text-white shadow-2xs';
+
+      const currentDetails = item.details || '';
+      const charCount = currentDetails.length;
+      const presets = PRESET_TAGS[item.category] || [];
+
       return `
-        <div class="bg-white border border-stone-200 p-5 flex flex-col justify-between rounded-sm shadow-xs" data-slot="${item.slot}">
-          <div>
-            <div class="flex items-center justify-between pb-3 border-b border-stone-100 mb-3">
-              <span class="text-xs font-semibold tracking-wider uppercase text-stone-900">Slot ${item.slot}</span>
-              <span class="text-[9px] uppercase tracking-wider text-gold font-bold">${esc(item.category)}</span>
+        <div class="bg-white border border-stone-200/90 rounded-sm shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between overflow-hidden group/card" data-slot="${item.slot}">
+          <div class="p-5">
+            <!-- Card Meta Header -->
+            <div class="flex items-center justify-between pb-3 border-b border-stone-100 mb-4">
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] font-mono font-bold tracking-widest text-stone-950 uppercase">SLOT 0${item.slot}</span>
+                <span class="text-[9px] uppercase tracking-wider text-gold font-bold">&bull; ${esc(item.category)}</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="unsaved-indicator hidden text-[9px] uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-xs font-semibold">● Modified</span>
+                <span class="synced-indicator text-[9px] uppercase tracking-wider text-stone-400 bg-stone-100 px-2 py-0.5 rounded-xs font-medium">Synced</span>
+              </div>
             </div>
 
-            <!-- Image Preview Box -->
-            <div class="relative aspect-[4/3] bg-stone-100 border border-stone-200 overflow-hidden mb-2 rounded-sm group">
-              <span class="preview-badge absolute top-2 left-2 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm">
-                ${esc(item.tag || 'FEATURED')}
+            <!-- Image Dropzone with Luxury Overlay -->
+            <div class="image-dropzone relative aspect-[4/3] bg-stone-100 border border-stone-200 overflow-hidden rounded-xs group/img cursor-pointer transition-all duration-300" title="Click or drag &amp; drop to change photo">
+              <!-- Live Badge -->
+              <span class="preview-badge absolute top-3 left-3 z-10 text-[9px] font-semibold tracking-wider uppercase px-2.5 py-0.5 rounded-xs transition-colors duration-200 ${badgeStyle}">
+                ${esc(item.tag || (isOptical ? 'POWER FRAME' : 'SUNWEAR'))}
               </span>
-              <img src="${esc(displayImg)}" alt="${esc(item.name)}" class="preview-img w-full h-full object-cover object-center" />
+
+              <!-- Image -->
+              <img src="${esc(displayImg)}" alt="${esc(item.name)}" class="preview-img w-full h-full object-cover object-center group-hover/img:scale-105 transition-transform duration-500" />
+
+              <!-- Hover / Drag Overlay -->
+              <div class="drop-overlay absolute inset-0 bg-stone-950/65 backdrop-blur-[2px] opacity-0 group-hover/img:opacity-100 transition-opacity duration-300 flex flex-col items-center justify-center text-white p-4 text-center pointer-events-none">
+                <svg class="w-6 h-6 mb-1.5 text-white/90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+                <span class="text-[10px] font-semibold tracking-[0.14em] uppercase">Change Photo</span>
+                <span class="text-[9px] text-stone-300 font-light mt-0.5">Click or drag &amp; drop image</span>
+              </div>
             </div>
 
-            <!-- Upload Photo Button -->
+            <!-- Hidden File Input -->
             <input type="file" accept="image/*" class="slot-file-input hidden" id="file_slot_${item.slot}">
-            <label for="file_slot_${item.slot}" class="btn btn-line !h-7 !px-2.5 !text-[9px] w-full cursor-pointer text-center block">
-              Choose Photo
-            </label>
-            <div class="slot-compression-meta text-[10px] text-stone-400 text-center mt-1">Auto-optimized to fast-loading WebP</div>
 
-            <div class="space-y-3 mt-4">
+            <!-- Photo Compression Sub-row -->
+            <div class="flex items-center justify-between text-[10px] mt-2 px-0.5">
+              <span class="slot-compression-meta text-stone-400 text-[10px] truncate max-w-[210px]">
+                ${newUploadedImages[item.slot] ? '✓ Optimized WebP staged' : 'Auto-optimized to fast WebP'}
+              </span>
+              <label for="file_slot_${item.slot}" class="text-[9px] font-semibold uppercase tracking-wider text-gold hover:text-stone-900 cursor-pointer shrink-0">
+                Browse Photo
+              </label>
+            </div>
+
+            <!-- Inputs Section -->
+            <div class="space-y-3.5 mt-4">
+              <!-- Tag Input with Presets -->
               <div>
-                <label class="lbl">Tag / Badge</label>
-                <input class="inp !py-1.5 !text-xs slot-tag" value="${esc(item.tag || '')}" placeholder="e.g. SUNWEAR, POWER FRAME, NEW">
+                <label class="lbl" for="tag_slot_${item.slot}">Tag / Badge</label>
+                <input class="inp !py-2 !text-xs slot-tag uppercase tracking-wider font-medium" id="tag_slot_${item.slot}" value="${esc(item.tag || '')}" placeholder="e.g. ${isOptical ? 'POWER FRAME' : 'SUNWEAR'}">
+                <div class="flex flex-wrap gap-1 mt-1.5">
+                  ${presets.map(p => `
+                    <button type="button" class="preset-tag-btn text-[8.5px] font-medium tracking-wider uppercase px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-600 hover:text-stone-900 transition-colors rounded-xs border border-stone-200/60" data-val="${p}">
+                      + ${p}
+                    </button>
+                  `).join('')}
+                </div>
               </div>
+
+              <!-- Frame Name -->
               <div>
-                <label class="lbl">Frame Name *</label>
-                <input class="inp !py-1.5 !text-xs slot-name" value="${esc(item.name || '')}" placeholder="e.g. The Alabaster Aviator">
+                <label class="lbl" for="name_slot_${item.slot}">Frame Model Name *</label>
+                <input class="inp !py-2 !text-xs slot-name font-medium text-stone-950" id="name_slot_${item.slot}" value="${esc(item.name || '')}" placeholder="e.g. The Alabaster Aviator">
               </div>
+
+              <!-- Details & Specs -->
               <div>
-                <label class="lbl">Details / Description</label>
-                <textarea class="inp !py-1.5 !text-xs slot-details" rows="2" placeholder="e.g. Handcrafted titanium frame with UV400 polarized lenses.">${esc(item.details || '')}</textarea>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="lbl !mb-0" for="details_slot_${item.slot}">Details &amp; Specs</label>
+                  <span class="char-counter text-[9px] text-stone-400 font-mono">${charCount} / 120</span>
+                </div>
+                <textarea class="inp !py-2 !text-xs slot-details resize-none leading-relaxed text-stone-700" id="details_slot_${item.slot}" rows="2" placeholder="e.g. Handcrafted double-bridge titanium frame with UV400 polarized lenses.">${esc(currentDetails)}</textarea>
               </div>
             </div>
           </div>
 
-          <div class="pt-4 border-t border-stone-100 mt-4">
-            <div class="slot-msg text-xs min-h-[18px] mb-2 font-medium"></div>
+          <!-- Card Footer & Actions -->
+          <div class="px-5 py-4 bg-stone-50/70 border-t border-stone-200/70">
+            <div class="slot-msg text-[11px] min-h-[16px] mb-2 font-medium truncate"></div>
             <div class="flex items-center justify-between gap-2">
-              <button type="button" class="btn btn-line !h-8 !px-3 !text-[9px] text-stone-400 hover:text-red-700 hover:border-red-600 slot-reset-btn" title="Revert to original default">
+              <button type="button" class="btn btn-line !h-8 !px-3 !text-[9px] text-stone-400 hover:text-stone-900 border-stone-200 slot-reset-btn" title="Revert this slot to factory default">
                 Reset
               </button>
               <button type="button" class="btn btn-dark !h-8 !px-4 !text-[10px] slot-save-btn">
@@ -1311,26 +1368,65 @@
       if (!card) return;
 
       const fileInput = card.querySelector('.slot-file-input');
+      const dropzone = card.querySelector('.image-dropzone');
       const previewImg = card.querySelector('.preview-img');
       const previewBadge = card.querySelector('.preview-badge');
       const tagInput = card.querySelector('.slot-tag');
       const nameInput = card.querySelector('.slot-name');
       const detailsInput = card.querySelector('.slot-details');
+      const charCounter = card.querySelector('.char-counter');
       const metaEl = card.querySelector('.slot-compression-meta');
       const msgEl = card.querySelector('.slot-msg');
       const saveBtn = card.querySelector('.slot-save-btn');
       const resetBtn = card.querySelector('.slot-reset-btn');
+      const unsavedIndicator = card.querySelector('.unsaved-indicator');
+      const syncedIndicator = card.querySelector('.synced-indicator');
+
+      function markDirty() {
+        unsavedIndicator?.classList.remove('hidden');
+        syncedIndicator?.classList.add('hidden');
+        saveBtn?.classList.remove('opacity-80');
+        saveBtn?.classList.add('ring-1', 'ring-gold/50');
+      }
+
+      function markClean() {
+        unsavedIndicator?.classList.add('hidden');
+        syncedIndicator?.classList.remove('hidden');
+        saveBtn?.classList.remove('ring-1', 'ring-gold/50');
+      }
 
       // Live tag badge update
       tagInput.addEventListener('input', () => {
-        previewBadge.textContent = tagInput.value.trim().toUpperCase() || 'FEATURED';
+        const val = tagInput.value.trim().toUpperCase();
+        previewBadge.textContent = val || (item.category === 'optical' ? 'POWER FRAME' : 'SUNWEAR');
+        markDirty();
       });
 
-      // Photo upload with canvas compression
-      fileInput.addEventListener('change', async (e) => {
-        const file = e.target.files?.[0];
+      // Preset tag buttons
+      card.querySelectorAll('.preset-tag-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          tagInput.value = btn.dataset.val;
+          previewBadge.textContent = btn.dataset.val;
+          markDirty();
+        });
+      });
+
+      // Name & Details dirty triggers
+      nameInput.addEventListener('input', markDirty);
+      detailsInput.addEventListener('input', () => {
+        const len = detailsInput.value.length;
+        if (charCounter) {
+          charCounter.textContent = `${len} / 120`;
+          if (len > 120) charCounter.classList.add('text-amber-600', 'font-semibold');
+          else charCounter.classList.remove('text-amber-600', 'font-semibold');
+        }
+        markDirty();
+      });
+
+      // Process uploaded/dropped photo file
+      async function handlePhotoFile(file) {
         if (!file) return;
-        msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-stone-500';
+        msgEl.className = 'slot-msg text-[11px] min-h-[16px] mb-2 font-medium text-stone-500';
         msgEl.textContent = 'Compressing image…';
         try {
           const webpData = await compressImage(file, 900, 0.85);
@@ -1338,13 +1434,44 @@
           previewImg.src = webpData;
           const origKb = (file.size / 1024).toFixed(0);
           const webpKb = (Math.round(webpData.length * 0.75) / 1024).toFixed(0);
-          metaEl.textContent = `Optimized: ${origKb}KB → ${webpKb}KB WebP`;
-          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-emerald-700';
-          msgEl.textContent = 'Photo ready to save.';
+          metaEl.textContent = `✓ ${origKb}KB → ${webpKb}KB WebP`;
+          metaEl.classList.add('text-emerald-700', 'font-medium');
+          msgEl.className = 'slot-msg text-[11px] min-h-[16px] mb-2 font-medium text-emerald-700';
+          msgEl.textContent = 'Photo ready. Click "Save Changes" to publish.';
+          markDirty();
         } catch (err) {
-          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-red-600';
+          msgEl.className = 'slot-msg text-[11px] min-h-[16px] mb-2 font-medium text-red-600';
           msgEl.textContent = err.message;
         }
+      }
+
+      // File input change
+      fileInput.addEventListener('change', (e) => {
+        handlePhotoFile(e.target.files?.[0]);
+      });
+
+      // Drag and drop onto image dropzone
+      ['dragenter', 'dragover'].forEach(eventName => {
+        dropzone.addEventListener(eventName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.add('ring-2', 'ring-gold', 'border-gold', 'scale-[1.01]');
+        });
+      });
+      ['dragleave', 'drop'].forEach(eventName => {
+        dropzone.addEventListener(eventName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropzone.classList.remove('ring-2', 'ring-gold', 'border-gold', 'scale-[1.01]');
+        });
+      });
+      dropzone.addEventListener('drop', (e) => {
+        const dt = e.dataTransfer;
+        const file = dt?.files?.[0];
+        if (file) handlePhotoFile(file);
+      });
+      dropzone.addEventListener('click', (e) => {
+        if (e.target !== fileInput) fileInput.click();
       });
 
       // Save handler
@@ -1354,14 +1481,20 @@
         const tag = tagInput.value.trim();
         const details = detailsInput.value.trim();
         if (!name) {
-          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-red-600';
+          msgEl.className = 'slot-msg text-[11px] min-h-[16px] mb-2 font-medium text-red-600';
           msgEl.textContent = 'Frame name is required.';
           nameInput.focus();
           return;
         }
 
         saveBtn.disabled = true;
-        saveBtn.textContent = 'Saving…';
+        saveBtn.innerHTML = `
+          <svg class="animate-spin -ml-1 mr-1.5 h-3 w-3 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+          Saving…
+        `;
 
         try {
           const payload = {
@@ -1380,15 +1513,20 @@
           if (idx !== -1) loadedShowcase[idx] = updated;
           delete newUploadedImages[item.slot];
 
-          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-emerald-700';
-          msgEl.textContent = 'Saved successfully!';
+          markClean();
+          msgEl.className = 'slot-msg text-[11px] min-h-[16px] mb-2 font-medium text-emerald-700';
+          msgEl.textContent = '✓ Saved & live on homepage.';
+          saveBtn.textContent = '✓ Saved';
           toast(`Slot ${item.slot} ("${name}") updated.`);
+          setTimeout(() => {
+            saveBtn.textContent = 'Save Changes';
+          }, 2000);
         } catch (err) {
-          msgEl.className = 'slot-msg text-xs min-h-[18px] mb-2 font-medium text-red-600';
+          msgEl.className = 'slot-msg text-[11px] min-h-[16px] mb-2 font-medium text-red-600';
           msgEl.textContent = err.message;
+          saveBtn.textContent = 'Save Changes';
         } finally {
           saveBtn.disabled = false;
-          saveBtn.textContent = 'Save Changes';
         }
       });
 

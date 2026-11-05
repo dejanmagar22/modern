@@ -232,29 +232,49 @@
   </div>
 
   <!-- Homepage Showcase Modal (Owner Only) -->
-  <div id="showcaseModal" class="hidden fixed inset-0 z-40 bg-stone-950/60 backdrop-blur-sm items-center justify-center p-4">
-    <div class="bg-white w-full max-w-5xl p-6 sm:p-8 shadow-2xl max-h-[92vh] overflow-y-auto">
-      <div class="flex items-center justify-between pb-4 border-b border-stone-200 mb-6">
+  <div id="showcaseModal" class="hidden fixed inset-0 z-40 bg-stone-950/70 backdrop-blur-md items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="showcaseModalTitle">
+    <div class="bg-[#FAF9F6] w-full max-w-6xl shadow-2xl max-h-[94vh] flex flex-col border border-stone-300/80 rounded-sm overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      
+      <!-- Top Luxury Header -->
+      <div class="bg-white px-6 sm:px-8 py-5 border-b border-stone-200/80 flex items-center justify-between shrink-0">
         <div>
-          <h2 class="text-xl sm:text-2xl font-light">Homepage Showcase Frames</h2>
-          <p class="text-xs text-stone-500 mt-1">Update pictures, titles, and details for the 6 featured slots on modernoptical.com.</p>
+          <div class="flex items-center gap-2.5 mb-1">
+            <span class="text-[9px] font-bold tracking-[0.18em] uppercase text-gold bg-stone-100 border border-stone-200 px-2 py-0.5 rounded-xs">Studio Curation</span>
+            <span class="text-[11px] text-stone-400 font-mono">6 Fixed Homepage Slots</span>
+          </div>
+          <h2 id="showcaseModalTitle" class="text-xl sm:text-2xl font-light tracking-tight text-stone-950">Featured Frames Showcase</h2>
+          <p class="text-xs text-stone-500 font-light mt-0.5">Edit photography, badges, and optical details displayed on modernoptical.com in real-time.</p>
         </div>
-        <button type="button" id="showcaseModalClose" class="text-stone-400 hover:text-stone-900 text-3xl leading-none px-2">&times;</button>
+        <div class="flex items-center gap-3">
+          <a href="index.html#collections" target="_blank" rel="noopener noreferrer" class="hidden sm:inline-flex items-center gap-1.5 text-[10px] font-semibold tracking-wider uppercase text-stone-700 hover:text-stone-950 border border-stone-200 hover:border-stone-400 px-3.5 py-2 bg-white transition-colors" title="Open storefront in a new tab">
+            <span>View Live Site</span>
+            <svg class="w-3.5 h-3.5 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+          </a>
+          <button type="button" id="showcaseModalClose" class="w-9 h-9 rounded-sm flex items-center justify-center text-stone-400 hover:text-stone-950 hover:bg-stone-100 transition-colors text-2xl leading-none" aria-label="Close modal">&times;</button>
+        </div>
       </div>
 
-      <!-- Tab Switcher -->
-      <div class="flex border-b border-stone-200 mb-6 gap-2">
-        <button type="button" id="tabSunwearBtn" class="showcase-tab-btn active px-4 py-2.5 text-xs font-semibold tracking-wider uppercase border-b-2 border-stone-950 text-stone-950 transition-colors">
-          Sunwear (Slots 1–3)
-        </button>
-        <button type="button" id="tabOpticalBtn" class="showcase-tab-btn px-4 py-2.5 text-xs font-semibold tracking-wider uppercase border-b-2 border-transparent text-stone-400 hover:text-stone-700 transition-colors">
-          Optical Power Frames (Slots 4–6)
-        </button>
+      <!-- Segmented Control Bar -->
+      <div class="bg-stone-100/70 px-6 sm:px-8 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div class="inline-flex p-1 bg-white border border-stone-200 rounded-sm shadow-2xs">
+          <button type="button" id="tabSunwearBtn" class="showcase-tab-btn px-4 py-2 text-[10px] sm:text-[11px] font-semibold tracking-[0.1em] uppercase transition-all rounded-xs bg-stone-950 text-white shadow-xs">
+            Sunwear (Slots 1–3)
+          </button>
+          <button type="button" id="tabOpticalBtn" class="showcase-tab-btn px-4 py-2 text-[10px] sm:text-[11px] font-semibold tracking-[0.1em] uppercase transition-all rounded-xs text-stone-600 hover:text-stone-950">
+            Optical Power Frames (Slots 4–6)
+          </button>
+        </div>
+        <div class="flex items-center gap-2 text-[11px] text-stone-500 font-light">
+          <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span>WebP compression enabled &bull; Instant sync</span>
+        </div>
       </div>
 
-      <!-- Showcase Cards Grid -->
-      <div id="showcaseContainer" class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="p-8 text-center text-sm text-stone-400 col-span-3">Loading showcase slots…</div>
+      <!-- Scrollable Container -->
+      <div class="p-5 sm:p-8 overflow-y-auto flex-1 bg-[#FAF9F6]">
+        <div id="showcaseContainer" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="p-12 text-center text-sm text-stone-400 col-span-3">Loading showcase slots…</div>
+        </div>
       </div>
     </div>
   </div>

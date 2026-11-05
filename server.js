@@ -364,12 +364,12 @@ const auth = USE_SUPABASE ? supabaseAuth : sqliteAuth;
 
 /* ---------- homepage showcase frames store ---------- */
 const DEFAULT_SHOWCASE = [
-  { slot: 1, category: 'sunwear', tag: 'SUNWEAR', name: 'The Alabaster Aviator', details: 'Curated seasonal sunwear with premium polarized optics', image_url: 'assets/images/product-aviator.jpg' },
-  { slot: 2, category: 'sunwear', tag: 'SUNWEAR', name: 'Architectural Round Sunglasses', details: 'Beveled browline with UV400 gradient tint', image_url: 'assets/images/sunglass-round.jpg' },
-  { slot: 3, category: 'sunwear', tag: 'SUNWEAR', name: 'Tortoise Pantos Sunglasses', details: 'Vintage keyhole bridge with anti-glare finish', image_url: 'assets/images/sunglass-tortoise.jpg' },
-  { slot: 4, category: 'optical', tag: 'POWER FRAME', name: 'Lumina Titanium Frame', details: 'Ultra-light Japanese beta-titanium diopter optics', image_url: 'assets/images/product-titanium.jpg' },
-  { slot: 5, category: 'optical', tag: 'POWER FRAME', name: 'Crystal Acetate Optical', details: 'Clear champagne acetate with custom core wire', image_url: 'assets/images/product-crystal.jpg' },
-  { slot: 6, category: 'optical', tag: 'POWER FRAME', name: 'Matte Square Power Frame', details: 'Architectural square profile for high-index lenses', image_url: 'assets/images/product-matte-square.jpg' }
+  { slot: 1, category: 'sunwear', tag: 'SUNWEAR', name: 'The Alabaster Aviator', details: 'Handcrafted double-bridge titanium frame with UV400 polarized mineral lenses.', image_url: 'assets/images/product-aviator.jpg' },
+  { slot: 2, category: 'sunwear', tag: 'SUNWEAR', name: 'Architectural Round Sunglasses', details: 'Sculpted Italian acetate silhouette with gradient anti-reflective sun protection.', image_url: 'assets/images/sunglass-round.jpg' },
+  { slot: 3, category: 'sunwear', tag: 'SUNWEAR', name: 'Tortoise Pantos Sunglasses', details: 'Classic vintage-inspired keyhole bridge in rich Havana tortoise shell.', image_url: 'assets/images/sunglass-tortoise.jpg' },
+  { slot: 4, category: 'optical', tag: 'POWER FRAME', name: 'Lumina Titanium Frame', details: 'Featherlight Japanese beta-titanium tailored for high-index prescription lenses.', image_url: 'assets/images/product-titanium.jpg' },
+  { slot: 5, category: 'optical', tag: 'POWER FRAME', name: 'Crystal Acetate Optical', details: 'Minimalist transparent bio-acetate frame with integrated spring hinges.', image_url: 'assets/images/product-crystal.jpg' },
+  { slot: 6, category: 'optical', tag: 'POWER FRAME', name: 'Matte Square Power Frame', details: 'Architectural matte finish with reinforced core wire, built for daily progressive optics.', image_url: 'assets/images/product-matte-square.jpg' }
 ];
 
 const sqliteShowcase = {
