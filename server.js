@@ -466,7 +466,12 @@ const supabaseShowcase = {
   async createFrame(fields) {
     try {
       const now = new Date().toISOString();
+      // Starter frames are seeded with explicit ids, which leaves the identity sequence behind.
+      // Always pick the next free id so inserts never collide.
+      const top = await sbFetch('/showcase_frames?select=id&order=id.desc&limit=1');
+      const nextId = (Array.isArray(top) && top[0] ? Number(top[0].id) : 0) + 1;
       const payload = {
+        id: nextId,
         category: fields.category,
         tag: fields.tag,
         name: fields.name,
@@ -481,7 +486,8 @@ const supabaseShowcase = {
         body: JSON.stringify(payload)
       });
       const created = (rows && rows[0]) || payload;
-      await sqliteShowcase.createFrame(created).catch(() => {});
+      db.prepare('INSERT OR REPLACE INTO showcase_frames (id, category, tag, name, details, image_url, display_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(created.id, created.category, created.tag, created.name, created.details || '', created.image_url, created.display_order || 0, now);
       return created;
     } catch (_) {
       return sqliteShowcase.createFrame(fields);
