@@ -694,7 +694,7 @@
       </div>
 
       <!-- Row 2 Header & Navigation Anchor: Optical Power Glasses -->
-      <div id="power-glasses" class="pt-12 sm:pt-14 mt-4 sm:mt-6 border-t border-stone-200/90 flex flex-col sm:flex-row sm:items-end justify-between gap-4 scroll-mt-28 mb-8 sm:mb-10">
+      <div id="power-glasses" class="pt-12 sm:pt-14 mt-4 sm:mt-6 border-t border-stone-200/90 flex items-end justify-between gap-4 scroll-mt-28 mb-8 sm:mb-10">
         <div>
           <span class="text-[10px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-1">
             PRESCRIPTION POWER COLLECTION
@@ -703,35 +703,30 @@
             Optical Power Glasses
           </h3>
         </div>
-        <div class="flex items-center gap-4 sm:gap-6">
-          <p class="text-xs sm:text-[13px] text-stone-500 font-light max-w-sm leading-relaxed hidden lg:block">
-            Architectural frames engineered specifically for single-vision, astigmatism, and progressive power prescriptions.
-          </p>
-          <!-- Carousel Navigation Controls -->
-          <div id="opticalCarouselNav" class="flex items-center gap-2 flex-shrink-0">
-            <button 
-              type="button"
-              data-dir="left"
-              onclick="scrollShowcase('opticalGrid', 'left')" 
-              aria-label="Previous optical frames" 
-              class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <button 
-              type="button"
-              data-dir="right"
-              onclick="scrollShowcase('opticalGrid', 'right')" 
-              aria-label="Next optical frames" 
-              class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
-            >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          </div>
+        <!-- Carousel Navigation Controls -->
+        <div id="opticalCarouselNav" class="flex items-center gap-2 flex-shrink-0">
+          <button 
+            type="button"
+            data-dir="left"
+            onclick="scrollShowcase('opticalGrid', 'left')" 
+            aria-label="Previous optical frames" 
+            class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <button 
+            type="button"
+            data-dir="right"
+            onclick="scrollShowcase('opticalGrid', 'right')" 
+            aria-label="Next optical frames" 
+            class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
         </div>
       </div>
 
