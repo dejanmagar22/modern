@@ -1243,14 +1243,14 @@
     activeShowcaseCategory = category;
     if (category === 'sunwear') {
       tabSunwearBtn?.classList.add('bg-stone-950', 'text-white', 'shadow-xs');
-      tabSunwearBtn?.classList.remove('text-stone-600', 'bg-transparent');
+      tabSunwearBtn?.classList.remove('text-stone-600', 'hover:text-stone-950', 'bg-transparent');
       tabOpticalBtn?.classList.remove('bg-stone-950', 'text-white', 'shadow-xs');
-      tabOpticalBtn?.classList.add('text-stone-600', 'bg-transparent');
+      tabOpticalBtn?.classList.add('text-stone-600', 'hover:text-stone-950', 'bg-transparent');
     } else {
       tabOpticalBtn?.classList.add('bg-stone-950', 'text-white', 'shadow-xs');
-      tabOpticalBtn?.classList.remove('text-stone-600', 'bg-transparent');
+      tabOpticalBtn?.classList.remove('text-stone-600', 'hover:text-stone-950', 'bg-transparent');
       tabSunwearBtn?.classList.remove('bg-stone-950', 'text-white', 'shadow-xs');
-      tabSunwearBtn?.classList.add('text-stone-600', 'bg-transparent');
+      tabSunwearBtn?.classList.add('text-stone-600', 'hover:text-stone-950', 'bg-transparent');
     }
     closeNewFrameForm();
     renderShowcaseCards();
@@ -1767,15 +1767,6 @@
       });
     });
   }
-
-  // Showcase events
-  $('#manageShowcaseBtn')?.addEventListener('click', openShowcaseModal);
-  $('#showcaseModalClose')?.addEventListener('click', closeShowcaseModal);
-  tabSunwearBtn?.addEventListener('click', () => setCategoryTab('sunwear'));
-  tabOpticalBtn?.addEventListener('click', () => setCategoryTab('optical'));
-  showcaseModal?.addEventListener('click', (e) => {
-    if (e.target === showcaseModal) closeShowcaseModal();
-  });
 
   // Showcase events
   $('#manageShowcaseBtn')?.addEventListener('click', openShowcaseModal);
