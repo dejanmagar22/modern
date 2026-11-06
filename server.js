@@ -156,13 +156,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 
   CREATE TABLE IF NOT EXISTS showcase_frames (
-    slot        INTEGER PRIMARY KEY,
-    category    TEXT NOT NULL,
-    tag         TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    details     TEXT,
-    image_url   TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    category      TEXT NOT NULL,
+    tag           TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    details       TEXT,
+    image_url     TEXT NOT NULL,
+    display_order INTEGER NOT NULL DEFAULT 0,
+    updated_at    TEXT NOT NULL
   );
   -- Legacy table that held plaintext session tokens.
   DROP TABLE IF EXISTS sessions;
@@ -179,6 +180,27 @@ try {
 } catch (_) {}
 try {
   db.exec('ALTER TABLE prescriptions ADD COLUMN os_va TEXT;');
+} catch (_) {}
+try {
+  const cols = db.prepare('PRAGMA table_info(showcase_frames)').all().map(c => c.name);
+  if (cols.includes('slot') && !cols.includes('id')) {
+    db.exec(`
+      CREATE TABLE showcase_frames_v2 (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        category      TEXT NOT NULL,
+        tag           TEXT NOT NULL,
+        name          TEXT NOT NULL,
+        details       TEXT,
+        image_url     TEXT NOT NULL,
+        display_order INTEGER NOT NULL DEFAULT 0,
+        updated_at    TEXT NOT NULL
+      );
+      INSERT INTO showcase_frames_v2 (id, category, tag, name, details, image_url, display_order, updated_at)
+        SELECT slot, category, tag, name, details, image_url, slot, updated_at FROM showcase_frames;
+      DROP TABLE showcase_frames;
+      ALTER TABLE showcase_frames_v2 RENAME TO showcase_frames;
+    `);
+  }
 } catch (_) {}
 
 /* ---------- authentication helpers ---------- */
@@ -364,64 +386,76 @@ const auth = USE_SUPABASE ? supabaseAuth : sqliteAuth;
 
 /* ---------- homepage showcase frames store ---------- */
 const DEFAULT_SHOWCASE = [
-  { slot: 1, category: 'sunwear', tag: 'SUNWEAR', name: 'The Alabaster Aviator', details: 'Handcrafted double-bridge titanium frame with UV400 polarized mineral lenses.', image_url: 'assets/images/product-aviator.jpg' },
-  { slot: 2, category: 'sunwear', tag: 'SUNWEAR', name: 'Architectural Round Sunglasses', details: 'Sculpted Italian acetate silhouette with gradient anti-reflective sun protection.', image_url: 'assets/images/sunglass-round.jpg' },
-  { slot: 3, category: 'sunwear', tag: 'SUNWEAR', name: 'Tortoise Pantos Sunglasses', details: 'Classic vintage-inspired keyhole bridge in rich Havana tortoise shell.', image_url: 'assets/images/sunglass-tortoise.jpg' },
-  { slot: 4, category: 'optical', tag: 'POWER FRAME', name: 'Lumina Titanium Frame', details: 'Featherlight Japanese beta-titanium tailored for high-index prescription lenses.', image_url: 'assets/images/product-titanium.jpg' },
-  { slot: 5, category: 'optical', tag: 'POWER FRAME', name: 'Crystal Acetate Optical', details: 'Minimalist transparent bio-acetate frame with integrated spring hinges.', image_url: 'assets/images/product-crystal.jpg' },
-  { slot: 6, category: 'optical', tag: 'POWER FRAME', name: 'Matte Square Power Frame', details: 'Architectural matte finish with reinforced core wire, built for daily progressive optics.', image_url: 'assets/images/product-matte-square.jpg' }
+  { id: 1, category: 'sunwear', tag: 'SUNWEAR', name: 'The Alabaster Aviator', details: 'Handcrafted double-bridge titanium frame with UV400 polarized mineral lenses.', image_url: 'assets/images/product-aviator.jpg', display_order: 1 },
+  { id: 2, category: 'sunwear', tag: 'SUNWEAR', name: 'Architectural Round Sunglasses', details: 'Sculpted Italian acetate silhouette with gradient anti-reflective sun protection.', image_url: 'assets/images/sunglass-round.jpg', display_order: 2 },
+  { id: 3, category: 'sunwear', tag: 'SUNWEAR', name: 'Tortoise Pantos Sunglasses', details: 'Classic vintage-inspired keyhole bridge in rich Havana tortoise shell.', image_url: 'assets/images/sunglass-tortoise.jpg', display_order: 3 },
+  { id: 4, category: 'optical', tag: 'POWER FRAME', name: 'Lumina Titanium Frame', details: 'Featherlight Japanese beta-titanium tailored for high-index prescription lenses.', image_url: 'assets/images/product-titanium.jpg', display_order: 4 },
+  { id: 5, category: 'optical', tag: 'POWER FRAME', name: 'Crystal Acetate Optical', details: 'Minimalist transparent bio-acetate frame with integrated spring hinges.', image_url: 'assets/images/product-crystal.jpg', display_order: 5 },
+  { id: 6, category: 'optical', tag: 'POWER FRAME', name: 'Matte Square Power Frame', details: 'Architectural matte finish with reinforced core wire, built for daily progressive optics.', image_url: 'assets/images/product-matte-square.jpg', display_order: 6 }
 ];
 
 const sqliteShowcase = {
   async getShowcase() {
-    const rows = db.prepare('SELECT slot, category, tag, name, details, image_url, updated_at FROM showcase_frames ORDER BY slot ASC').all();
+    const rows = db.prepare('SELECT id, category, tag, name, details, image_url, display_order, updated_at FROM showcase_frames ORDER BY category ASC, display_order ASC, id ASC').all();
     if (!rows.length) {
       const now = new Date().toISOString();
       for (const item of DEFAULT_SHOWCASE) {
-        db.prepare('INSERT OR IGNORE INTO showcase_frames (slot, category, tag, name, details, image_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(item.slot, item.category, item.tag, item.name, item.details, item.image_url, now);
+        db.prepare('INSERT OR IGNORE INTO showcase_frames (id, category, tag, name, details, image_url, display_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(item.id, item.category, item.tag, item.name, item.details, item.image_url, item.display_order, now);
       }
       return DEFAULT_SHOWCASE;
     }
     return rows;
   },
-  async updateSlot(slot, fields) {
-    const existing = db.prepare('SELECT slot FROM showcase_frames WHERE slot = ?').get(slot);
-    const now = new Date().toISOString();
-    if (!existing) {
-      db.prepare('INSERT INTO showcase_frames (slot, category, tag, name, details, image_url, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(slot, fields.category || (slot <= 3 ? 'sunwear' : 'optical'), fields.tag, fields.name, fields.details, fields.image_url, now);
-    } else {
-      db.prepare('UPDATE showcase_frames SET tag = ?, name = ?, details = ?, image_url = ?, updated_at = ? WHERE slot = ?')
-        .run(fields.tag, fields.name, fields.details, fields.image_url, now, slot);
-    }
-    return db.prepare('SELECT slot, category, tag, name, details, image_url, updated_at FROM showcase_frames WHERE slot = ?').get(slot);
+  async getFrame(id) {
+    return db.prepare('SELECT id, category, tag, name, details, image_url, display_order, updated_at FROM showcase_frames WHERE id = ?').get(id);
   },
-  async resetSlot(slot) {
-    const def = DEFAULT_SHOWCASE.find((d) => d.slot === Number(slot));
-    if (!def) return null;
-    return this.updateSlot(slot, def);
+  async createFrame(fields) {
+    const now = new Date().toISOString();
+    const info = db.prepare('INSERT INTO showcase_frames (category, tag, name, details, image_url, display_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(fields.category, fields.tag, fields.name, fields.details || '', fields.image_url, fields.display_order || 0, now);
+    return this.getFrame(info.lastInsertRowid);
+  },
+  async updateFrame(id, fields) {
+    const existing = await this.getFrame(id);
+    if (!existing) throw new HttpError(404, 'Frame not found.');
+    const now = new Date().toISOString();
+    db.prepare('UPDATE showcase_frames SET category = ?, tag = ?, name = ?, details = ?, image_url = ?, display_order = ?, updated_at = ? WHERE id = ?')
+      .run(fields.category || existing.category, fields.tag, fields.name, fields.details || '', fields.image_url, fields.display_order ?? existing.display_order, now, id);
+    return this.getFrame(id);
+  },
+  async deleteFrame(id) {
+    const existing = await this.getFrame(id);
+    if (!existing) throw new HttpError(404, 'Frame not found.');
+    db.prepare('DELETE FROM showcase_frames WHERE id = ?').run(id);
+    return { ok: true, id };
+  },
+  async resetShowcase() {
+    db.prepare('DELETE FROM showcase_frames').run();
+    const now = new Date().toISOString();
+    for (const item of DEFAULT_SHOWCASE) {
+      db.prepare('INSERT INTO showcase_frames (id, category, tag, name, details, image_url, display_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(item.id, item.category, item.tag, item.name, item.details, item.image_url, item.display_order, now);
+    }
+    return this.getShowcase();
   }
 };
 
 const supabaseShowcase = {
   async getShowcase() {
     try {
-      const rows = await sbFetch('/showcase_frames?select=slot,category,tag,name,details,image_url,updated_at&order=slot.asc');
-      if (Array.isArray(rows) && rows.length >= 6) return rows;
+      const rows = await sbFetch('/showcase_frames?select=id,category,tag,name,details,image_url,display_order,updated_at&order=display_order.asc,id.asc');
+      if (Array.isArray(rows) && rows.length > 0) return rows;
       if (Array.isArray(rows)) {
-        const existingSlots = new Set(rows.map((r) => r.slot));
         const now = new Date().toISOString();
         for (const item of DEFAULT_SHOWCASE) {
-          if (!existingSlots.has(item.slot)) {
-            await sbFetch('/showcase_frames', {
-              method: 'POST',
-              headers: { Prefer: 'return=representation' },
-              body: JSON.stringify({ ...item, updated_at: now })
-            }).catch(() => {});
-          }
+          await sbFetch('/showcase_frames', {
+            method: 'POST',
+            headers: { Prefer: 'return=representation' },
+            body: JSON.stringify({ ...item, updated_at: now })
+          }).catch(() => {});
         }
-        const fresh = await sbFetch('/showcase_frames?select=slot,category,tag,name,details,image_url,updated_at&order=slot.asc').catch(() => null);
+        const fresh = await sbFetch('/showcase_frames?select=id,category,tag,name,details,image_url,display_order,updated_at&order=display_order.asc,id.asc').catch(() => null);
         if (fresh && fresh.length) return fresh;
       }
       return sqliteShowcase.getShowcase();
@@ -429,32 +463,80 @@ const supabaseShowcase = {
       return sqliteShowcase.getShowcase();
     }
   },
-  async updateSlot(slot, fields) {
+  async createFrame(fields) {
     try {
+      const now = new Date().toISOString();
       const payload = {
-        slot: Number(slot),
-        category: fields.category || (slot <= 3 ? 'sunwear' : 'optical'),
+        category: fields.category,
         tag: fields.tag,
         name: fields.name,
         details: fields.details || '',
         image_url: fields.image_url,
-        updated_at: new Date().toISOString()
+        display_order: fields.display_order || 0,
+        updated_at: now
       };
       const rows = await sbFetch('/showcase_frames', {
         method: 'POST',
-        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        headers: { Prefer: 'return=representation' },
         body: JSON.stringify(payload)
       });
-      await sqliteShowcase.updateSlot(slot, fields).catch(() => {});
-      return (rows && rows[0]) || payload;
+      const created = (rows && rows[0]) || payload;
+      await sqliteShowcase.createFrame(created).catch(() => {});
+      return created;
     } catch (_) {
-      return sqliteShowcase.updateSlot(slot, fields);
+      return sqliteShowcase.createFrame(fields);
     }
   },
-  async resetSlot(slot) {
-    const def = DEFAULT_SHOWCASE.find((d) => d.slot === Number(slot));
-    if (!def) return null;
-    return this.updateSlot(slot, def);
+  async updateFrame(id, fields) {
+    try {
+      const now = new Date().toISOString();
+      const payload = {
+        category: fields.category,
+        tag: fields.tag,
+        name: fields.name,
+        details: fields.details || '',
+        image_url: fields.image_url,
+        display_order: fields.display_order || 0,
+        updated_at: now
+      };
+      const rows = await sbFetch(`/showcase_frames?id=eq.${id}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify(payload)
+      });
+      await sqliteShowcase.updateFrame(id, fields).catch(() => {});
+      return (rows && rows[0]) || { id, ...payload };
+    } catch (_) {
+      return sqliteShowcase.updateFrame(id, fields);
+    }
+  },
+  async deleteFrame(id) {
+    try {
+      await sbFetch(`/showcase_frames?id=eq.${id}`, {
+        method: 'DELETE'
+      });
+      await sqliteShowcase.deleteFrame(id).catch(() => {});
+      return { ok: true, id };
+    } catch (_) {
+      return sqliteShowcase.deleteFrame(id);
+    }
+  },
+  async resetShowcase() {
+    try {
+      await sbFetch('/showcase_frames?id=gt.0', { method: 'DELETE' }).catch(() => {});
+      const now = new Date().toISOString();
+      for (const item of DEFAULT_SHOWCASE) {
+        await sbFetch('/showcase_frames', {
+          method: 'POST',
+          headers: { Prefer: 'return=representation' },
+          body: JSON.stringify({ ...item, updated_at: now })
+        }).catch(() => {});
+      }
+      await sqliteShowcase.resetShowcase().catch(() => {});
+      return this.getShowcase();
+    } catch (_) {
+      return sqliteShowcase.resetShowcase();
+    }
   }
 };
 
@@ -678,35 +760,65 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, id: targetId });
   }
 
-  // PUT /api/showcase/:slot (owner only - update featured homepage frame)
-  if (parts[0] === 'showcase' && parts.length === 2 && method === 'PUT') {
+  // POST /api/showcase (owner only - add new frame)
+  if (parts[0] === 'showcase' && parts.length === 1 && method === 'POST') {
     if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
-    const slot = parseId(parts[1], 'showcase slot');
-    if (slot < 1 || slot > 6) throw new HttpError(400, 'Slot must be between 1 and 6.');
+    const category = body.category === 'optical' ? 'optical' : 'sunwear';
     const name = str(body.name, 100).trim();
     if (!name) throw new HttpError(400, 'Frame name is required.');
-    const tag = str(body.tag, 50).trim() || (slot <= 3 ? 'SUNWEAR' : 'POWER FRAME');
+    const tag = str(body.tag, 50).trim() || (category === 'optical' ? 'POWER FRAME' : 'SUNWEAR');
     const details = str(body.details, 255).trim();
     const imageUrl = typeof body.image_url === 'string' ? body.image_url.trim() : '';
     if (!imageUrl) throw new HttpError(400, 'Image is required.');
     if (imageUrl.length > 500000) throw new HttpError(400, 'Image payload too large (max 500KB).');
 
-    const updated = await showcase.updateSlot(slot, {
+    const created = await showcase.createFrame({
+      category,
       tag,
       name,
       details,
       image_url: imageUrl,
-      category: slot <= 3 ? 'sunwear' : 'optical'
+      display_order: Number(body.display_order) || 0
+    });
+    return send(res, 201, created);
+  }
+
+  // PUT /api/showcase/:id (owner only - update frame)
+  if (parts[0] === 'showcase' && parts.length === 2 && method === 'PUT') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const id = parseId(parts[1], 'showcase ID');
+    const name = str(body.name, 100).trim();
+    if (!name) throw new HttpError(400, 'Frame name is required.');
+    const category = body.category === 'optical' ? 'optical' : 'sunwear';
+    const tag = str(body.tag, 50).trim() || (category === 'optical' ? 'POWER FRAME' : 'SUNWEAR');
+    const details = str(body.details, 255).trim();
+    const imageUrl = typeof body.image_url === 'string' ? body.image_url.trim() : '';
+    if (!imageUrl) throw new HttpError(400, 'Image is required.');
+    if (imageUrl.length > 500000) throw new HttpError(400, 'Image payload too large (max 500KB).');
+
+    const updated = await showcase.updateFrame(id, {
+      category,
+      tag,
+      name,
+      details,
+      image_url: imageUrl,
+      display_order: Number(body.display_order) || 0
     });
     return send(res, 200, updated);
   }
 
-  // POST /api/showcase/:slot/reset (owner only - reset slot to default)
-  if (parts[0] === 'showcase' && parts.length === 3 && parts[2] === 'reset' && method === 'POST') {
+  // DELETE /api/showcase/:id (owner only - delete frame)
+  if (parts[0] === 'showcase' && parts.length === 2 && method === 'DELETE') {
     if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
-    const slot = parseId(parts[1], 'showcase slot');
-    if (slot < 1 || slot > 6) throw new HttpError(400, 'Slot must be between 1 and 6.');
-    const reset = await showcase.resetSlot(slot);
+    const id = parseId(parts[1], 'showcase ID');
+    const result = await showcase.deleteFrame(id);
+    return send(res, 200, result);
+  }
+
+  // POST /api/showcase/reset (owner only - reset to default 6 frames)
+  if (parts[0] === 'showcase' && parts.length === 2 && parts[1] === 'reset' && method === 'POST') {
+    if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
+    const reset = await showcase.resetShowcase();
     return send(res, 200, reset);
   }
 

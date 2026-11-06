@@ -579,11 +579,11 @@
         </h2>
       </div>
 
-      <!-- Products Grid -->
-      <div id="productGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 pb-4">
+      <!-- Sunwear Products Grid -->
+      <div id="sunwearGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 pb-4">
         
         <!-- Product 1: The Alabaster Aviator -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-slot="1">
+        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="1">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">SUNWEAR</span>
@@ -607,7 +607,7 @@
         </div>
 
         <!-- Product 2: Architectural Round Sunglasses -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-slot="2">
+        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="2">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">SUNWEAR</span>
@@ -631,7 +631,7 @@
         </div>
 
         <!-- Product 3: Tortoise Pantos Sunglasses -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-slot="3">
+        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="3">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">SUNWEAR</span>
@@ -654,23 +654,28 @@
           </div>
         </div>
 
-        <!-- Row 2 Header & Navigation Anchor: Optical Power Glasses -->
-        <div id="power-glasses" class="col-span-1 md:col-span-3 pt-10 mt-6 border-t border-stone-200/90 flex flex-col sm:flex-row sm:items-end justify-between gap-4 scroll-mt-28">
-          <div>
-            <span class="text-[10px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-1">
-              PRESCRIPTION POWER COLLECTION
-            </span>
-            <h3 class="text-xl sm:text-2xl font-normal tracking-tight text-stone-950">
-              Optical Power Glasses
-            </h3>
-          </div>
-          <p class="text-xs sm:text-[13px] text-stone-500 font-light max-w-md leading-relaxed">
-            Architectural frames engineered specifically for single-vision, astigmatism, and progressive power prescriptions with ultra-thin high-index optics.
-          </p>
+      </div>
+
+      <!-- Row 2 Header & Navigation Anchor: Optical Power Glasses -->
+      <div id="power-glasses" class="pt-16 mt-10 border-t border-stone-200/90 flex flex-col sm:flex-row sm:items-end justify-between gap-4 scroll-mt-28 mb-10">
+        <div>
+          <span class="text-[10px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-1">
+            PRESCRIPTION POWER COLLECTION
+          </span>
+          <h3 class="text-xl sm:text-2xl font-normal tracking-tight text-stone-950">
+            Optical Power Glasses
+          </h3>
         </div>
+        <p class="text-xs sm:text-[13px] text-stone-500 font-light max-w-md leading-relaxed">
+          Architectural frames engineered specifically for single-vision, astigmatism, and progressive power prescriptions with ultra-thin high-index optics.
+        </p>
+      </div>
+
+      <!-- Optical Products Grid -->
+      <div id="opticalGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 pb-4">
 
         <!-- Product 4: Lumina Titanium Frame -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-slot="4">
+        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="4">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-sm text-stone-900 text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm border border-stone-200">POWER FRAME</span>
@@ -694,7 +699,7 @@
         </div>
 
         <!-- Product 5: Crystal Acetate Optical -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-slot="5">
+        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="5">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-sm text-stone-900 text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm border border-stone-200">POWER FRAME</span>
@@ -718,7 +723,7 @@
         </div>
 
         <!-- Product 6: Matte Square Power Frame -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-slot="6">
+        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="6">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-sm text-stone-900 text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm border border-stone-200">POWER FRAME</span>
@@ -1246,29 +1251,57 @@
         const res = await fetch('/api/showcase');
         if (!res.ok) return;
         const frames = await res.json();
-        if (!Array.isArray(frames)) return;
-        frames.forEach(frame => {
-          const card = document.querySelector(`[data-showcase-slot="${frame.slot}"]`);
-          if (!card) return;
-          const imgEl = card.querySelector('.showcase-img');
-          const tagEl = card.querySelector('.showcase-tag');
-          const nameEl = card.querySelector('.showcase-name');
-          const detailsEl = card.querySelector('.showcase-details');
-          if (imgEl && frame.image_url) {
-            imgEl.src = frame.image_url;
-            imgEl.alt = frame.name || 'Showcase frame';
-          }
-          if (tagEl && frame.tag) {
-            tagEl.textContent = frame.tag;
-          }
-          if (nameEl && frame.name) {
-            nameEl.textContent = frame.name;
-          }
-          if (detailsEl) {
-            detailsEl.textContent = frame.details || '';
-            detailsEl.style.display = frame.details ? '' : 'none';
-          }
-        });
+        if (!Array.isArray(frames) || !frames.length) return;
+
+        const sunwearFrames = frames.filter(f => f.category === 'sunwear');
+        const opticalFrames = frames.filter(f => f.category === 'optical');
+
+        function esc(s) {
+          return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function renderFrameCard(f) {
+          const isOptical = f.category === 'optical';
+          const badgeCls = isOptical
+            ? 'bg-white/95 backdrop-blur-sm text-stone-900 border border-stone-200'
+            : 'bg-stone-900/85 backdrop-blur-sm text-white';
+          return `
+            <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="${f.id}">
+              <div class="p-5 pb-0">
+                <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
+                  <span class="showcase-tag absolute top-3 left-3 z-10 ${badgeCls} text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">
+                    ${esc(f.tag || (isOptical ? 'POWER FRAME' : 'SUNWEAR'))}
+                  </span>
+                  <img 
+                    src="${esc(f.image_url)}" 
+                    alt="${esc(f.name)}" 
+                    class="showcase-img w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+              <div class="p-5 pt-4 text-center sm:text-left flex-1 flex flex-col justify-between">
+                <div>
+                  <h3 class="showcase-name text-base font-medium text-stone-950 tracking-wide group-hover:text-atelier-gold transition-colors duration-300">
+                    ${esc(f.name)}
+                  </h3>
+                  <p class="showcase-details text-xs text-stone-500 font-light mt-1.5 leading-relaxed">
+                    ${esc(f.details || '')}
+                  </p>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        const sunwearEl = document.getElementById('sunwearGrid');
+        if (sunwearEl && sunwearFrames.length) {
+          sunwearEl.innerHTML = sunwearFrames.map(renderFrameCard).join('');
+        }
+        const opticalEl = document.getElementById('opticalGrid');
+        if (opticalEl && opticalFrames.length) {
+          opticalEl.innerHTML = opticalFrames.map(renderFrameCard).join('');
+        }
       } catch (_) {
         // Fallback to initial static HTML smoothly
       }

@@ -1156,9 +1156,25 @@
   const showcaseContainer = $('#showcaseContainer');
   const tabSunwearBtn = $('#tabSunwearBtn');
   const tabOpticalBtn = $('#tabOpticalBtn');
+  const addNewFrameBtn = $('#addNewFrameBtn');
+  const newFrameCard = $('#newFrameCard');
+  const newFrameForm = $('#newFrameForm');
+  const newFrameFileInput = $('#newFrameFileInput');
+  const newPreviewImg = $('#newPreviewImg');
+  const newPreviewBadge = $('#newPreviewBadge');
+  const newUploadPrompt = $('#newUploadPrompt');
+  const newCompressionMeta = $('#newCompressionMeta');
+  const newFrameError = $('#newFrameError');
+  const newCharCounter = $('#newCharCounter');
+  const newPresetPills = $('#newPresetPills');
+  const newTagInput = $('#new_tag');
+  const newNameInput = $('#new_name');
+  const newDetailsInput = $('#new_details');
+
   let loadedShowcase = [];
   let activeShowcaseCategory = 'sunwear';
-  const newUploadedImages = {}; // slot -> base64 dataUrl
+  const newUploadedImages = {}; // id -> base64 dataUrl
+  let stagedNewFrameImage = null; // dataUrl for new frame form
 
   function compressImage(file, maxDimension = 900, quality = 0.85) {
     return new Promise((resolve, reject) => {
@@ -1203,6 +1219,7 @@
     if (!showcaseModal) return;
     showcaseModal.classList.remove('hidden');
     showcaseModal.style.display = 'flex';
+    closeNewFrameForm();
     setCategoryTab('sunwear');
     loadShowcase();
   }
@@ -1211,6 +1228,15 @@
     if (!showcaseModal) return;
     showcaseModal.classList.add('hidden');
     showcaseModal.style.display = '';
+    closeNewFrameForm();
+  }
+
+  function updateCounts() {
+    const sunwearCount = loadedShowcase.filter(i => i.category === 'sunwear').length;
+    const opticalCount = loadedShowcase.filter(i => i.category === 'optical').length;
+    if ($('#sunwearCount')) $('#sunwearCount').textContent = sunwearCount;
+    if ($('#opticalCount')) $('#opticalCount').textContent = opticalCount;
+    if ($('#showcaseTotalCount')) $('#showcaseTotalCount').textContent = `${loadedShowcase.length} Live Frames`;
   }
 
   function setCategoryTab(category) {
@@ -1226,6 +1252,7 @@
       tabSunwearBtn?.classList.remove('bg-stone-950', 'text-white', 'shadow-xs');
       tabSunwearBtn?.classList.add('text-stone-600', 'bg-transparent');
     }
+    closeNewFrameForm();
     renderShowcaseCards();
   }
 
@@ -1235,6 +1262,7 @@
       showcaseContainer.innerHTML = '<div class="p-12 text-center text-sm text-stone-400 col-span-3">Loading showcase slots…</div>';
       const items = await api('/api/showcase');
       loadedShowcase = Array.isArray(items) ? items : [];
+      updateCounts();
       renderShowcaseCards();
     } catch (e) {
       showcaseContainer.innerHTML = `<div class="p-12 text-center text-sm text-red-600 col-span-3">Failed to load showcase: ${esc(e.message)}</div>`;
@@ -1246,16 +1274,207 @@
     optical: ['POWER FRAME', 'TITANIUM', 'BLUE-CUT', 'BEST SELLER']
   };
 
+  /* --- Add New Frame Form Handlers --- */
+  function openNewFrameForm() {
+    if (!newFrameCard) return;
+    newFrameCard.classList.remove('hidden');
+    const catLabel = $('#newFrameCategoryLabel');
+    if (catLabel) catLabel.textContent = `• ${activeShowcaseCategory.toUpperCase()}`;
+    if (newTagInput) newTagInput.value = activeShowcaseCategory === 'optical' ? 'POWER FRAME' : 'SUNWEAR';
+    if (newNameInput) newNameInput.value = '';
+    if (newDetailsInput) newDetailsInput.value = '';
+    if (newCharCounter) newCharCounter.textContent = '0 / 120';
+    if (newFrameError) newFrameError.textContent = '';
+    stagedNewFrameImage = null;
+    if (newPreviewImg) {
+      newPreviewImg.src = '';
+      newPreviewImg.classList.add('hidden');
+    }
+    if (newPreviewBadge) {
+      newPreviewBadge.textContent = newTagInput?.value || '';
+      newPreviewBadge.classList.add('hidden');
+    }
+    if (newUploadPrompt) newUploadPrompt.classList.remove('hidden');
+    if (newCompressionMeta) {
+      newCompressionMeta.textContent = 'Auto-optimized to fast-loading WebP';
+      newCompressionMeta.className = 'text-[10px] text-stone-400 mt-1.5 px-0.5';
+    }
+
+    // Populate preset pills
+    if (newPresetPills) {
+      const presets = PRESET_TAGS[activeShowcaseCategory] || [];
+      newPresetPills.innerHTML = presets.map(p => `
+        <button type="button" class="preset-new-tag-btn text-[8.5px] font-medium tracking-wider uppercase px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-600 hover:text-stone-900 transition-colors rounded-xs border border-stone-200/60" data-val="${p}">
+          + ${p}
+        </button>
+      `).join('');
+      newPresetPills.querySelectorAll('.preset-new-tag-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (newTagInput) newTagInput.value = btn.dataset.val;
+          if (newPreviewBadge) {
+            newPreviewBadge.textContent = btn.dataset.val;
+            if (stagedNewFrameImage) newPreviewBadge.classList.remove('hidden');
+          }
+        });
+      });
+    }
+
+    newFrameCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    newNameInput?.focus();
+  }
+
+  function closeNewFrameForm() {
+    if (!newFrameCard) return;
+    newFrameCard.classList.add('hidden');
+    stagedNewFrameImage = null;
+    if (newFrameForm) newFrameForm.reset();
+  }
+
+  // Setup Add Frame listeners once
+  addNewFrameBtn?.addEventListener('click', () => {
+    if (newFrameCard?.classList.contains('hidden')) openNewFrameForm();
+    else closeNewFrameForm();
+  });
+  $('#cancelNewFrameBtn')?.addEventListener('click', closeNewFrameForm);
+  $('#cancelNewFrameBtn2')?.addEventListener('click', closeNewFrameForm);
+
+  newTagInput?.addEventListener('input', () => {
+    if (newPreviewBadge) {
+      newPreviewBadge.textContent = newTagInput.value.trim().toUpperCase() || 'FRAME';
+    }
+  });
+  newDetailsInput?.addEventListener('input', () => {
+    if (newCharCounter) {
+      const len = newDetailsInput.value.length;
+      newCharCounter.textContent = `${len} / 120`;
+      if (len > 120) newCharCounter.classList.add('text-amber-600', 'font-semibold');
+      else newCharCounter.classList.remove('text-amber-600', 'font-semibold');
+    }
+  });
+
+  const newDropzone = $('.new-dropzone');
+  async function handleNewPhotoFile(file) {
+    if (!file) return;
+    if (newFrameError) newFrameError.textContent = '';
+    if (newCompressionMeta) {
+      newCompressionMeta.className = 'text-[10px] text-stone-500 mt-1.5 px-0.5 font-medium';
+      newCompressionMeta.textContent = 'Compressing image…';
+    }
+    try {
+      const webp = await compressImage(file, 900, 0.85);
+      stagedNewFrameImage = webp;
+      if (newPreviewImg) {
+        newPreviewImg.src = webp;
+        newPreviewImg.classList.remove('hidden');
+      }
+      if (newUploadPrompt) newUploadPrompt.classList.add('hidden');
+      if (newPreviewBadge) {
+        newPreviewBadge.textContent = newTagInput?.value.trim().toUpperCase() || 'FEATURED';
+        newPreviewBadge.classList.remove('hidden');
+      }
+      const origKb = (file.size / 1024).toFixed(0);
+      const webpKb = (Math.round(webp.length * 0.75) / 1024).toFixed(0);
+      if (newCompressionMeta) {
+        newCompressionMeta.className = 'text-[10px] text-emerald-700 mt-1.5 px-0.5 font-medium';
+        newCompressionMeta.textContent = `✓ Optimized: ${origKb}KB → ${webpKb}KB WebP`;
+      }
+    } catch (err) {
+      if (newFrameError) newFrameError.textContent = err.message;
+    }
+  }
+
+  newFrameFileInput?.addEventListener('change', (e) => {
+    handleNewPhotoFile(e.target.files?.[0]);
+  });
+  if (newDropzone) {
+    ['dragenter', 'dragover'].forEach(ev => {
+      newDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        newDropzone.classList.add('ring-2', 'ring-gold', 'border-gold');
+      });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      newDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        newDropzone.classList.remove('ring-2', 'ring-gold', 'border-gold');
+      });
+    });
+    newDropzone.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleNewPhotoFile(file);
+    });
+    newDropzone.addEventListener('click', (e) => {
+      if (e.target !== newFrameFileInput) newFrameFileInput?.click();
+    });
+  }
+
+  newFrameForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (newFrameError) newFrameError.textContent = '';
+    const name = newNameInput?.value.trim();
+    if (!name) {
+      if (newFrameError) newFrameError.textContent = 'Frame model name is required.';
+      newNameInput?.focus();
+      return;
+    }
+    if (!stagedNewFrameImage) {
+      if (newFrameError) newFrameError.textContent = 'Please choose or drop a frame photo.';
+      return;
+    }
+
+    const saveBtn = $('#saveNewFrameBtn');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Publishing…';
+    }
+
+    try {
+      const tag = newTagInput?.value.trim() || (activeShowcaseCategory === 'optical' ? 'POWER FRAME' : 'SUNWEAR');
+      const details = newDetailsInput?.value.trim() || '';
+      const payload = {
+        category: activeShowcaseCategory,
+        tag,
+        name,
+        details,
+        image_url: stagedNewFrameImage,
+        display_order: loadedShowcase.length + 1
+      };
+      const created = await api('/api/showcase', 'POST', payload);
+      loadedShowcase.push(created);
+      updateCounts();
+      closeNewFrameForm();
+      renderShowcaseCards();
+      toast(`Frame "${name}" published to homepage!`);
+    } catch (err) {
+      if (newFrameError) newFrameError.textContent = err.message;
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Publish Frame';
+      }
+    }
+  });
+
+  /* --- Render Existing Cards --- */
   function renderShowcaseCards() {
     if (!showcaseContainer) return;
     const items = loadedShowcase.filter(item => item.category === activeShowcaseCategory);
     if (!items.length) {
-      showcaseContainer.innerHTML = '<div class="p-12 text-center text-sm text-stone-400 col-span-3">No slots available for this section.</div>';
+      showcaseContainer.innerHTML = `
+        <div class="p-12 text-center text-sm text-stone-400 col-span-3 border-2 border-dashed border-stone-200 rounded-sm">
+          <p class="mb-3">No ${activeShowcaseCategory === 'sunwear' ? 'sunglasses' : 'optical power frames'} currently added.</p>
+          <button type="button" class="btn btn-dark !h-8 !px-4 !text-[10px]" onclick="document.querySelector('#addNewFrameBtn')?.click()">
+            + Add First Frame
+          </button>
+        </div>
+      `;
       return;
     }
 
-    showcaseContainer.innerHTML = items.map(item => {
-      const displayImg = newUploadedImages[item.slot] || item.image_url;
+    showcaseContainer.innerHTML = items.map((item, idx) => {
+      const displayImg = newUploadedImages[item.id] || item.image_url;
       const isOptical = item.category === 'optical';
       const badgeStyle = isOptical
         ? 'bg-white/95 backdrop-blur-sm text-stone-900 border border-stone-200 shadow-2xs'
@@ -1266,12 +1485,12 @@
       const presets = PRESET_TAGS[item.category] || [];
 
       return `
-        <div class="bg-white border border-stone-200/90 rounded-sm shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between overflow-hidden group/card" data-slot="${item.slot}">
+        <div class="bg-white border border-stone-200/90 rounded-sm shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between overflow-hidden group/card" data-id="${item.id}">
           <div class="p-5">
             <!-- Card Meta Header -->
             <div class="flex items-center justify-between pb-3 border-b border-stone-100 mb-4">
               <div class="flex items-center gap-2">
-                <span class="text-[10px] font-mono font-bold tracking-widest text-stone-950 uppercase">SLOT 0${item.slot}</span>
+                <span class="text-[10px] font-mono font-bold tracking-widest text-stone-950 uppercase">FRAME #${idx + 1}</span>
                 <span class="text-[9px] uppercase tracking-wider text-gold font-bold">&bull; ${esc(item.category)}</span>
               </div>
               <div class="flex items-center gap-1.5">
@@ -1302,14 +1521,14 @@
             </div>
 
             <!-- Hidden File Input -->
-            <input type="file" accept="image/*" class="slot-file-input hidden" id="file_slot_${item.slot}">
+            <input type="file" accept="image/*" class="slot-file-input hidden" id="file_frame_${item.id}">
 
             <!-- Photo Compression Sub-row -->
             <div class="flex items-center justify-between text-[10px] mt-2 px-0.5">
               <span class="slot-compression-meta text-stone-400 text-[10px] truncate max-w-[210px]">
-                ${newUploadedImages[item.slot] ? '✓ Optimized WebP staged' : 'Auto-optimized to fast WebP'}
+                ${newUploadedImages[item.id] ? '✓ Optimized WebP staged' : 'Auto-optimized to fast WebP'}
               </span>
-              <label for="file_slot_${item.slot}" class="text-[9px] font-semibold uppercase tracking-wider text-gold hover:text-stone-900 cursor-pointer shrink-0">
+              <label for="file_frame_${item.id}" class="text-[9px] font-semibold uppercase tracking-wider text-gold hover:text-stone-900 cursor-pointer shrink-0">
                 Browse Photo
               </label>
             </div>
@@ -1318,8 +1537,8 @@
             <div class="space-y-3.5 mt-4">
               <!-- Tag Input with Presets -->
               <div>
-                <label class="lbl" for="tag_slot_${item.slot}">Tag / Badge</label>
-                <input class="inp !py-2 !text-xs slot-tag uppercase tracking-wider font-medium" id="tag_slot_${item.slot}" value="${esc(item.tag || '')}" placeholder="e.g. ${isOptical ? 'POWER FRAME' : 'SUNWEAR'}">
+                <label class="lbl" for="tag_frame_${item.id}">Tag / Badge</label>
+                <input class="inp !py-2 !text-xs slot-tag uppercase tracking-wider font-medium" id="tag_frame_${item.id}" value="${esc(item.tag || '')}" placeholder="e.g. ${isOptical ? 'POWER FRAME' : 'SUNWEAR'}">
                 <div class="flex flex-wrap gap-1 mt-1.5">
                   ${presets.map(p => `
                     <button type="button" class="preset-tag-btn text-[8.5px] font-medium tracking-wider uppercase px-2 py-0.5 bg-stone-100 hover:bg-stone-200 text-stone-600 hover:text-stone-900 transition-colors rounded-xs border border-stone-200/60" data-val="${p}">
@@ -1331,17 +1550,17 @@
 
               <!-- Frame Name -->
               <div>
-                <label class="lbl" for="name_slot_${item.slot}">Frame Model Name *</label>
-                <input class="inp !py-2 !text-xs slot-name font-medium text-stone-950" id="name_slot_${item.slot}" value="${esc(item.name || '')}" placeholder="e.g. The Alabaster Aviator">
+                <label class="lbl" for="name_frame_${item.id}">Frame Model Name *</label>
+                <input class="inp !py-2 !text-xs slot-name font-medium text-stone-950" id="name_frame_${item.id}" value="${esc(item.name || '')}" placeholder="e.g. The Alabaster Aviator">
               </div>
 
               <!-- Details & Specs -->
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="lbl !mb-0" for="details_slot_${item.slot}">Details &amp; Specs</label>
+                  <label class="lbl !mb-0" for="details_frame_${item.id}">Details &amp; Specs</label>
                   <span class="char-counter text-[9px] text-stone-400 font-mono">${charCount} / 120</span>
                 </div>
-                <textarea class="inp !py-2 !text-xs slot-details resize-none leading-relaxed text-stone-700" id="details_slot_${item.slot}" rows="2" placeholder="e.g. Handcrafted double-bridge titanium frame with UV400 polarized lenses.">${esc(currentDetails)}</textarea>
+                <textarea class="inp !py-2 !text-xs slot-details resize-none leading-relaxed text-stone-700" id="details_frame_${item.id}" rows="2" placeholder="e.g. Handcrafted double-bridge titanium frame with UV400 polarized lenses.">${esc(currentDetails)}</textarea>
               </div>
             </div>
           </div>
@@ -1350,8 +1569,8 @@
           <div class="px-5 py-4 bg-stone-50/70 border-t border-stone-200/70">
             <div class="slot-msg text-[11px] min-h-[16px] mb-2 font-medium truncate"></div>
             <div class="flex items-center justify-between gap-2">
-              <button type="button" class="btn btn-line !h-8 !px-3 !text-[9px] text-stone-400 hover:text-stone-900 border-stone-200 slot-reset-btn" title="Revert this slot to factory default">
-                Reset
+              <button type="button" class="btn btn-line !h-8 !px-3 !text-[9px] text-red-600 hover:text-white hover:bg-red-600 hover:border-red-600 border-stone-200 slot-delete-btn" title="Remove this frame from homepage">
+                Delete
               </button>
               <button type="button" class="btn btn-dark !h-8 !px-4 !text-[10px] slot-save-btn">
                 Save Changes
@@ -1364,7 +1583,7 @@
 
     // Attach slot listeners
     items.forEach(item => {
-      const card = showcaseContainer.querySelector(`[data-slot="${item.slot}"]`);
+      const card = showcaseContainer.querySelector(`[data-id="${item.id}"]`);
       if (!card) return;
 
       const fileInput = card.querySelector('.slot-file-input');
@@ -1378,7 +1597,7 @@
       const metaEl = card.querySelector('.slot-compression-meta');
       const msgEl = card.querySelector('.slot-msg');
       const saveBtn = card.querySelector('.slot-save-btn');
-      const resetBtn = card.querySelector('.slot-reset-btn');
+      const deleteBtn = card.querySelector('.slot-delete-btn');
       const unsavedIndicator = card.querySelector('.unsaved-indicator');
       const syncedIndicator = card.querySelector('.synced-indicator');
 
@@ -1430,7 +1649,7 @@
         msgEl.textContent = 'Compressing image…';
         try {
           const webpData = await compressImage(file, 900, 0.85);
-          newUploadedImages[item.slot] = webpData;
+          newUploadedImages[item.id] = webpData;
           previewImg.src = webpData;
           const origKb = (file.size / 1024).toFixed(0);
           const webpKb = (Math.round(webpData.length * 0.75) / 1024).toFixed(0);
@@ -1503,21 +1722,21 @@
             details,
             category: item.category
           };
-          if (newUploadedImages[item.slot]) {
-            payload.image_url = newUploadedImages[item.slot];
+          if (newUploadedImages[item.id]) {
+            payload.image_url = newUploadedImages[item.id];
           }
 
-          const updated = await api(`/api/showcase/${item.slot}`, 'PUT', payload);
+          const updated = await api(`/api/showcase/${item.id}`, 'PUT', payload);
           // Update local state
-          const idx = loadedShowcase.findIndex(s => s.slot === item.slot);
+          const idx = loadedShowcase.findIndex(s => s.id === item.id);
           if (idx !== -1) loadedShowcase[idx] = updated;
-          delete newUploadedImages[item.slot];
+          delete newUploadedImages[item.id];
 
           markClean();
           msgEl.className = 'slot-msg text-[11px] min-h-[16px] mb-2 font-medium text-emerald-700';
           msgEl.textContent = '✓ Saved & live on homepage.';
           saveBtn.textContent = '✓ Saved';
-          toast(`Slot ${item.slot} ("${name}") updated.`);
+          toast(`"${name}" updated.`);
           setTimeout(() => {
             saveBtn.textContent = 'Save Changes';
           }, 2000);
@@ -1530,25 +1749,33 @@
         }
       });
 
-      // Reset handler
-      resetBtn.addEventListener('click', async () => {
-        if (!confirm(`Reset Slot ${item.slot} to its original factory default?`)) return;
-        resetBtn.disabled = true;
+      // Delete handler
+      deleteBtn.addEventListener('click', async () => {
+        if (!confirm(`Delete frame "${item.name}" from the homepage showcase?`)) return;
+        deleteBtn.disabled = true;
         try {
-          const resetItem = await api(`/api/showcase/${item.slot}/reset`, 'POST');
-          const idx = loadedShowcase.findIndex(s => s.slot === item.slot);
-          if (idx !== -1) loadedShowcase[idx] = resetItem;
-          delete newUploadedImages[item.slot];
+          await api(`/api/showcase/${item.id}`, 'DELETE');
+          loadedShowcase = loadedShowcase.filter(s => s.id !== item.id);
+          delete newUploadedImages[item.id];
+          updateCounts();
           renderShowcaseCards();
-          toast(`Slot ${item.slot} restored to default.`);
+          toast(`"${item.name}" removed from showcase.`);
         } catch (err) {
-          alert('Failed to reset slot: ' + err.message);
-        } finally {
-          resetBtn.disabled = false;
+          alert('Failed to delete frame: ' + err.message);
+          deleteBtn.disabled = false;
         }
       });
     });
   }
+
+  // Showcase events
+  $('#manageShowcaseBtn')?.addEventListener('click', openShowcaseModal);
+  $('#showcaseModalClose')?.addEventListener('click', closeShowcaseModal);
+  tabSunwearBtn?.addEventListener('click', () => setCategoryTab('sunwear'));
+  tabOpticalBtn?.addEventListener('click', () => setCategoryTab('optical'));
+  showcaseModal?.addEventListener('click', (e) => {
+    if (e.target === showcaseModal) closeShowcaseModal();
+  });
 
   // Showcase events
   $('#manageShowcaseBtn')?.addEventListener('click', openShowcaseModal);

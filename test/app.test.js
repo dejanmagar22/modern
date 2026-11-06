@@ -198,17 +198,20 @@ test('Protected API routes require authentication and reject unauthenticated req
   assert.ok(res.includes('Unauthorized. Please sign in to staff portal.'));
 });
 
-test('Public showcase API returns 6 featured frame slots', async () => {
+test('Public showcase API returns featured frames', async () => {
   const raw = 'GET /api/showcase HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n';
   const res = await executeRequest(raw);
   assert.ok(res.includes('200 OK'));
-  assert.ok(res.includes('"slot":1'));
-  assert.ok(res.includes('"slot":6'));
+  assert.ok(res.includes('"id":1'));
 });
 
-test('Showcase PUT route requires owner authentication', async () => {
+test('Showcase POST and PUT routes require owner authentication', async () => {
   const payload = JSON.stringify({ name: 'Hacked Frame', tag: 'FAKE', details: 'test' });
-  const raw = `PUT /api/showcase/1 HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\nConnection: close\r\n\r\n${payload}`;
-  const res = await executeRequest(raw);
-  assert.ok(res.includes('401 Unauthorized'));
+  const rawPut = `PUT /api/showcase/1 HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\nConnection: close\r\n\r\n${payload}`;
+  const resPut = await executeRequest(rawPut);
+  assert.ok(resPut.includes('401 Unauthorized'));
+
+  const rawPost = `POST /api/showcase HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(payload)}\r\nConnection: close\r\n\r\n${payload}`;
+  const resPost = await executeRequest(rawPost);
+  assert.ok(resPost.includes('401 Unauthorized'));
 });
