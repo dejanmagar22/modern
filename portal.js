@@ -1716,20 +1716,20 @@
         `;
 
         try {
+          const currentImg = newUploadedImages[item.id] || item.image_url;
           const payload = {
             name,
             tag,
             details,
-            category: item.category
+            category: item.category,
+            image_url: currentImg
           };
-          if (newUploadedImages[item.id]) {
-            payload.image_url = newUploadedImages[item.id];
-          }
 
           const updated = await api(`/api/showcase/${item.id}`, 'PUT', payload);
           // Update local state
           const idx = loadedShowcase.findIndex(s => s.id === item.id);
           if (idx !== -1) loadedShowcase[idx] = updated;
+          Object.assign(item, updated);
           delete newUploadedImages[item.id];
 
           markClean();

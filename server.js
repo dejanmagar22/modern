@@ -463,6 +463,15 @@ const supabaseShowcase = {
       return sqliteShowcase.getShowcase();
     }
   },
+  async getFrame(id) {
+    try {
+      const rows = await sbFetch(`/showcase_frames?id=eq.${id}&select=id,category,tag,name,details,image_url,display_order,updated_at`);
+      if (Array.isArray(rows) && rows[0]) return rows[0];
+      return sqliteShowcase.getFrame(id);
+    } catch (_) {
+      return sqliteShowcase.getFrame(id);
+    }
+  },
   async createFrame(fields) {
     try {
       const now = new Date().toISOString();
@@ -793,12 +802,18 @@ async function api(req, res, url) {
   if (parts[0] === 'showcase' && parts.length === 2 && method === 'PUT') {
     if (currentUser.role !== 'owner') throw new HttpError(403, 'Owner access required.');
     const id = parseId(parts[1], 'showcase ID');
+    const existing = await showcase.getFrame(id);
+    if (!existing) throw new HttpError(404, 'Frame not found.');
+
     const name = str(body.name, 100).trim();
     if (!name) throw new HttpError(400, 'Frame name is required.');
-    const category = body.category === 'optical' ? 'optical' : 'sunwear';
+    const category = body.category === 'optical' ? 'optical' : (body.category === 'sunwear' ? 'sunwear' : (existing.category || 'sunwear'));
     const tag = str(body.tag, 50).trim() || (category === 'optical' ? 'POWER FRAME' : 'SUNWEAR');
     const details = str(body.details, 255).trim();
-    const imageUrl = typeof body.image_url === 'string' ? body.image_url.trim() : '';
+
+    // Preserve existing image if no new image was provided
+    const rawImageUrl = typeof body.image_url === 'string' ? body.image_url.trim() : '';
+    const imageUrl = rawImageUrl || existing.image_url;
     if (!imageUrl) throw new HttpError(400, 'Image is required.');
     if (imageUrl.length > 500000) throw new HttpError(400, 'Image payload too large (max 500KB).');
 
@@ -808,7 +823,7 @@ async function api(req, res, url) {
       name,
       details,
       image_url: imageUrl,
-      display_order: Number(body.display_order) || 0
+      display_order: Number(body.display_order) || existing.display_order || 0
     });
     return send(res, 200, updated);
   }

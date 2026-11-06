@@ -4,6 +4,7 @@ const { Duplex } = require('node:stream');
 
 const {
   server,
+  showcase,
   cleanRx,
   cleanCustomer,
   cleanPower,
@@ -215,3 +216,22 @@ test('Showcase POST and PUT routes require owner authentication', async () => {
   const resPost = await executeRequest(rawPost);
   assert.ok(resPost.includes('401 Unauthorized'));
 });
+
+test('Showcase allows updating frame text while retaining existing image', async () => {
+  const existing = await showcase.getFrame(1);
+  assert.ok(existing);
+  const origImage = existing.image_url;
+
+  const updated = await showcase.updateFrame(1, {
+    category: existing.category,
+    tag: 'NEW TAG',
+    name: 'Power Ranger Sunglass',
+    details: 'Very good quality.',
+    image_url: origImage
+  });
+
+  assert.equal(updated.name, 'Power Ranger Sunglass');
+  assert.equal(updated.details, 'Very good quality.');
+  assert.equal(updated.image_url, origImage);
+});
+
