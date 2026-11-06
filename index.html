@@ -115,6 +115,15 @@
       transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
+    /* Hide scrollbar for clean luxury carousel */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
     /* Sunglasses Icon Badge: Matches Card 2 & Card 3 */
     #sunglasses-icon-badge {
       background-color: rgba(229, 226, 217, 0.5);
@@ -570,20 +579,48 @@
     <div class="max-w-[1400px] mx-auto px-6 sm:px-10 lg:px-14">
       
       <!-- Section Header with Carousel Controls -->
-      <div class="mb-12">
-        <span class="text-[11px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-2">
-          CURATED SELECTION
-        </span>
-        <h2 class="text-2xl sm:text-3xl lg:text-4xl font-normal tracking-tight text-stone-950">
-          Modern Optical Specials
-        </h2>
+      <div class="flex items-end justify-between mb-12">
+        <div>
+          <span class="text-[11px] font-bold tracking-ultrawide uppercase text-atelier-gold block mb-2">
+            CURATED SELECTION
+          </span>
+          <h2 class="text-2xl sm:text-3xl lg:text-4xl font-normal tracking-tight text-stone-950">
+            Modern Optical Specials
+          </h2>
+        </div>
+
+        <!-- Carousel Navigation Controls -->
+        <div id="sunwearCarouselNav" class="flex items-center gap-2">
+          <button 
+            type="button"
+            data-dir="left"
+            onclick="scrollShowcase('sunwearGrid', 'left')" 
+            aria-label="Previous sunwear frames" 
+            class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <button 
+            type="button"
+            data-dir="right"
+            onclick="scrollShowcase('sunwearGrid', 'right')" 
+            aria-label="Next sunwear frames" 
+            class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <!-- Sunwear Products Grid -->
-      <div id="sunwearGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 pb-4">
+      <!-- Sunwear Products Carousel -->
+      <div id="sunwearGrid" class="flex gap-6 lg:gap-8 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar pb-6 pt-1">
         
         <!-- Product 1: The Alabaster Aviator -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="1">
+        <div class="showcase-card flex-shrink-0 w-full sm:w-[calc(50%-12px)] lg:w-[calc((100%-64px)/3)] snap-start bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="1">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">SUNWEAR</span>
@@ -607,7 +644,7 @@
         </div>
 
         <!-- Product 2: Architectural Round Sunglasses -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="2">
+        <div class="showcase-card flex-shrink-0 w-full sm:w-[calc(50%-12px)] lg:w-[calc((100%-64px)/3)] snap-start bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="2">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">SUNWEAR</span>
@@ -631,7 +668,7 @@
         </div>
 
         <!-- Product 3: Tortoise Pantos Sunglasses -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="3">
+        <div class="showcase-card flex-shrink-0 w-full sm:w-[calc(50%-12px)] lg:w-[calc((100%-64px)/3)] snap-start bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="3">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-stone-900/85 backdrop-blur-sm text-white text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">SUNWEAR</span>
@@ -666,16 +703,43 @@
             Optical Power Glasses
           </h3>
         </div>
-        <p class="text-xs sm:text-[13px] text-stone-500 font-light max-w-md leading-relaxed">
-          Architectural frames engineered specifically for single-vision, astigmatism, and progressive power prescriptions with ultra-thin high-index optics.
-        </p>
+        <div class="flex items-center gap-4 sm:gap-6">
+          <p class="text-xs sm:text-[13px] text-stone-500 font-light max-w-sm leading-relaxed hidden lg:block">
+            Architectural frames engineered specifically for single-vision, astigmatism, and progressive power prescriptions.
+          </p>
+          <!-- Carousel Navigation Controls -->
+          <div id="opticalCarouselNav" class="flex items-center gap-2 flex-shrink-0">
+            <button 
+              type="button"
+              data-dir="left"
+              onclick="scrollShowcase('opticalGrid', 'left')" 
+              aria-label="Previous optical frames" 
+              class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <button 
+              type="button"
+              data-dir="right"
+              onclick="scrollShowcase('opticalGrid', 'right')" 
+              aria-label="Next optical frames" 
+              class="w-10 h-10 rounded-full border border-stone-300 flex items-center justify-center text-stone-700 hover:border-stone-900 hover:bg-stone-900 hover:text-white transition-all duration-300 focus:outline-none cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
 
-      <!-- Optical Products Grid -->
-      <div id="opticalGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 pb-4">
+      <!-- Optical Products Carousel -->
+      <div id="opticalGrid" class="flex gap-6 lg:gap-8 overflow-x-auto scroll-smooth snap-x snap-mandatory no-scrollbar pb-6 pt-1">
 
         <!-- Product 4: Lumina Titanium Frame -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="4">
+        <div class="showcase-card flex-shrink-0 w-full sm:w-[calc(50%-12px)] lg:w-[calc((100%-64px)/3)] snap-start bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="4">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-sm text-stone-900 text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm border border-stone-200">POWER FRAME</span>
@@ -699,7 +763,7 @@
         </div>
 
         <!-- Product 5: Crystal Acetate Optical -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="5">
+        <div class="showcase-card flex-shrink-0 w-full sm:w-[calc(50%-12px)] lg:w-[calc((100%-64px)/3)] snap-start bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="5">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-sm text-stone-900 text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm border border-stone-200">POWER FRAME</span>
@@ -723,7 +787,7 @@
         </div>
 
         <!-- Product 6: Matte Square Power Frame -->
-        <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="6">
+        <div class="showcase-card flex-shrink-0 w-full sm:w-[calc(50%-12px)] lg:w-[calc((100%-64px)/3)] snap-start bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="6">
           <div class="p-5 pb-0">
             <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
               <span class="showcase-tag absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-sm text-stone-900 text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm border border-stone-200">POWER FRAME</span>
@@ -1245,6 +1309,107 @@
       }
     });
 
+    // Showcase Carousel Navigation & Logic
+    function scrollShowcase(gridId, direction) {
+      const container = document.getElementById(gridId);
+      if (!container) return;
+      const cards = Array.from(container.children);
+      if (!cards.length) return;
+
+      const firstCard = cards[0];
+      const style = window.getComputedStyle(container);
+      const gap = parseFloat(style.columnGap || style.gap || '24') || 24;
+      const cardWidth = firstCard.getBoundingClientRect().width;
+      const cardStep = cardWidth + gap;
+
+      // Determine how many cards are currently visible in the container viewport (1 on mobile, 2 on tablet, 3 on desktop)
+      const visibleCount = Math.max(1, Math.round((container.clientWidth + gap) / cardStep));
+
+      // Current scroll position in terms of card index (rounded to nearest card)
+      const currentCardIndex = Math.round(container.scrollLeft / cardStep);
+      const totalCards = cards.length;
+      const jumpSize = Math.min(3, visibleCount);
+
+      let targetIndex = currentCardIndex;
+
+      if (direction === 'right') {
+        const cardsAhead = totalCards - (currentCardIndex + visibleCount);
+        if (cardsAhead >= jumpSize) {
+          // If 3 or more frames are ahead, jump whole 3 frames at once!
+          targetIndex = currentCardIndex + jumpSize;
+        } else if (cardsAhead > 0) {
+          // If only 1 or 2 frames are ahead, navigate serially (1 frame step)
+          targetIndex = currentCardIndex + 1;
+        } else {
+          targetIndex = Math.max(0, totalCards - visibleCount);
+        }
+      } else {
+        if (currentCardIndex >= jumpSize) {
+          // If 3 or more frames are behind, jump whole 3 frames at once!
+          targetIndex = currentCardIndex - jumpSize;
+        } else if (currentCardIndex > 0) {
+          // If only 1 or 2 frames are behind, go back serially (1 frame step)
+          targetIndex = currentCardIndex - 1;
+        } else {
+          targetIndex = 0;
+        }
+      }
+
+      const maxIndex = Math.max(0, totalCards - visibleCount);
+      targetIndex = Math.max(0, Math.min(targetIndex, maxIndex));
+
+      container.scrollTo({
+        left: targetIndex * cardStep,
+        behavior: 'smooth'
+      });
+    }
+
+    function updateCarouselButtons(gridId) {
+      const container = document.getElementById(gridId);
+      if (!container) return;
+      const nav = document.getElementById(gridId === 'sunwearGrid' ? 'sunwearCarouselNav' : 'opticalCarouselNav');
+      if (!nav) return;
+
+      const prevBtn = nav.querySelector('[data-dir="left"]');
+      const nextBtn = nav.querySelector('[data-dir="right"]');
+      if (!prevBtn || !nextBtn) return;
+
+      const maxScroll = container.scrollWidth - container.clientWidth;
+
+      if (maxScroll <= 4) {
+        prevBtn.disabled = true;
+        nextBtn.disabled = true;
+        prevBtn.classList.add('opacity-30', 'cursor-not-allowed', 'pointer-events-none');
+        nextBtn.classList.add('opacity-30', 'cursor-not-allowed', 'pointer-events-none');
+        return;
+      }
+
+      const atStart = container.scrollLeft <= 6;
+      const atEnd = container.scrollLeft >= maxScroll - 6;
+
+      prevBtn.disabled = atStart;
+      prevBtn.classList.toggle('opacity-30', atStart);
+      prevBtn.classList.toggle('cursor-not-allowed', atStart);
+      prevBtn.classList.toggle('pointer-events-none', atStart);
+
+      nextBtn.disabled = atEnd;
+      nextBtn.classList.toggle('opacity-30', atEnd);
+      nextBtn.classList.toggle('cursor-not-allowed', atEnd);
+      nextBtn.classList.toggle('pointer-events-none', atEnd);
+    }
+
+    // Attach scroll listeners to carousels
+    ['sunwearGrid', 'opticalGrid'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('scroll', () => updateCarouselButtons(id), { passive: true });
+      }
+    });
+    window.addEventListener('resize', () => {
+      updateCarouselButtons('sunwearGrid');
+      updateCarouselButtons('opticalGrid');
+    });
+
     // Dynamic Homepage Showcase Hydration
     async function loadShowcaseFrames() {
       try {
@@ -1266,7 +1431,7 @@
             ? 'bg-white/95 backdrop-blur-sm text-stone-900 border border-stone-200'
             : 'bg-stone-900/85 backdrop-blur-sm text-white';
           return `
-            <div class="bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="${f.id}">
+            <div class="showcase-card flex-shrink-0 w-full sm:w-[calc(50%-12px)] lg:w-[calc((100%-64px)/3)] snap-start bg-white rounded-sm border border-stone-200/90 overflow-hidden group hover:shadow-xl transition-all duration-500 flex flex-col" data-showcase-id="${f.id}">
               <div class="p-5 pb-0">
                 <div class="relative overflow-hidden bg-stone-50 rounded-sm aspect-[4/3] flex items-center justify-center">
                   <span class="showcase-tag absolute top-3 left-3 z-10 ${badgeCls} text-[9px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-sm shadow-sm">
@@ -1302,14 +1467,22 @@
         if (opticalEl && opticalFrames.length) {
           opticalEl.innerHTML = opticalFrames.map(renderFrameCard).join('');
         }
+        updateCarouselButtons('sunwearGrid');
+        updateCarouselButtons('opticalGrid');
       } catch (_) {
         // Fallback to initial static HTML smoothly
       }
     }
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', loadShowcaseFrames);
+      document.addEventListener('DOMContentLoaded', () => {
+        loadShowcaseFrames();
+        updateCarouselButtons('sunwearGrid');
+        updateCarouselButtons('opticalGrid');
+      });
     } else {
       loadShowcaseFrames();
+      updateCarouselButtons('sunwearGrid');
+      updateCarouselButtons('opticalGrid');
     }
   </script>
 </body>
