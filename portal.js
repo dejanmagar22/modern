@@ -20,10 +20,37 @@
   let currentUser = null;
 
   /* ---------- API ---------- */
-  async function api(url, method = 'GET', body) {
+  function newIdempotencyKey() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  function setFormSubmitting(form, isBusy, busyLabel = 'Saving…') {
+    if (!form) return;
+    form.dataset.submitting = isBusy ? '1' : '';
+    const btn = form.querySelector('button[type="submit"]');
+    if (!btn) return;
+    if (isBusy) {
+      if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = busyLabel;
+      btn.classList.add('opacity-60', 'cursor-not-allowed');
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
+      btn.classList.remove('opacity-60', 'cursor-not-allowed');
+    }
+  }
+
+  async function api(url, method = 'GET', body, extraHeaders = null) {
+    const headers = {};
+    if (body) headers['Content-Type'] = 'application/json';
+    if (extraHeaders) Object.assign(headers, extraHeaders);
     const res = await fetch(url, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: Object.keys(headers).length ? headers : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
     if (res.status === 401 && !url.startsWith('/api/auth/login')) {
@@ -488,6 +515,8 @@
     const f = $('#customerForm');
     f.reset();
     f.id.value = c ? c.id : '';
+    f.dataset.idemKey = c ? '' : newIdempotencyKey();
+    setFormSubmitting(f, false);
     if (c) {
       ['name', 'age', 'mobile', 'email', 'address'].forEach((k) => { f[k].value = c[k] ?? ''; });
       setGender(c.gender ?? '');
@@ -523,6 +552,8 @@
     const f = $('#rxForm');
     f.reset();
     f.id.value = r && !clone ? r.id : '';
+    f.dataset.idemKey = (r && !clone) ? '' : newIdempotencyKey();
+    setFormSubmitting(f, false);
     f.visit_date.value = r && !clone ? r.visit_date : today();
     if (r) {
       ['doctor', 'notes'].forEach((k) => { f[k].value = (clone && k === 'notes') ? '' : (r[k] ?? ''); });
@@ -749,18 +780,48 @@
 
   $('#customerForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = e.target, data = formData(f), err = f.querySelector('.formError');
+    const f = e.target, err = f.querySelector('.formError');
+    if (f.dataset.submitting === '1') return;
+    const data = formData(f);
     const isNew = !data.id;
+    err.textContent = '';
+
+    // Family-safe exact duplicate guardrail: warn only when BOTH name and mobile match an existing customer
+    if (isNew) {
+      const normName = String(data.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const normMobile = String(data.mobile || '').replace(/\D/g, '');
+      if (normName && normMobile.length >= 7) {
+        const dup = customers.find((c) =>
+          String(c.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === normName &&
+          String(c.mobile || '').replace(/\D/g, '') === normMobile
+        );
+        if (dup) {
+          const ok = confirm(
+            `A customer named "${dup.name}" with mobile ${dup.mobile} already exists (${dup.code || 'ID ' + dup.id}).\n\n` +
+            `Click OK to create a separate record anyway, or Cancel to go back.`
+          );
+          if (!ok) return;
+        }
+      }
+    }
+
+    setFormSubmitting(f, true, 'Saving…');
     try {
+      const headers = isNew && f.dataset.idemKey ? { 'X-Idempotency-Key': f.dataset.idemKey } : null;
       const saved = data.id
         ? await api('/api/customers/' + data.id, 'PUT', data)
-        : await api('/api/customers', 'POST', data);
+        : await api('/api/customers', 'POST', data, headers);
+      f.dataset.idemKey = '';
       closeModal($('#customerModal'));
       toast(isNew ? 'Customer saved · Opening prescription' : 'Customer updated · Opening prescription');
       await select(saved.id);
       // Directly navigate to prescription section
       setTimeout(() => openRxForm(null), 120);
-    } catch (ex) { err.textContent = ex.message; }
+    } catch (ex) {
+      err.textContent = ex.message;
+    } finally {
+      setFormSubmitting(f, false);
+    }
   });
 
   ['od_axis', 'os_axis'].forEach((k) => bindAxis($('#rxForm')[k]));
@@ -776,14 +837,24 @@
 
   $('#rxForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = e.target, data = formData(f), err = f.querySelector('.formError');
+    const f = e.target, err = f.querySelector('.formError');
+    if (f.dataset.submitting === '1') return;
+    const data = formData(f);
+    err.textContent = '';
+    setFormSubmitting(f, true, 'Saving…');
     try {
+      const headers = !data.id && f.dataset.idemKey ? { 'X-Idempotency-Key': f.dataset.idemKey } : null;
       if (data.id) await api('/api/prescriptions/' + data.id, 'PUT', data);
-      else await api(`/api/customers/${current.id}/prescriptions`, 'POST', data);
+      else await api(`/api/customers/${current.id}/prescriptions`, 'POST', data, headers);
+      f.dataset.idemKey = '';
       closeModal($('#rxModal'));
       toast('Prescription saved');
       await select(current.id);
-    } catch (ex) { err.textContent = ex.message; }
+    } catch (ex) {
+      err.textContent = ex.message;
+    } finally {
+      setFormSubmitting(f, false);
+    }
   });
 
   $('#detail').addEventListener('click', async (e) => {
@@ -864,6 +935,10 @@
   function enableEnterNavigation(form, selectors) {
     form.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
+      if (e.repeat || form.dataset.submitting === '1') {
+        e.preventDefault();
+        return;
+      }
 
       // Allow multiline text in textarea when Shift is held
       if (e.target.tagName === 'TEXTAREA' && e.shiftKey) return;
@@ -1123,6 +1198,7 @@
   // Add new staff form
   addStaffForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (addStaffForm.dataset.submitting === '1') return;
     if (addStaffError) addStaffError.textContent = '';
     const name = $('#new_staff_name')?.value.trim();
     const username = $('#new_staff_user')?.value.trim();
@@ -1139,6 +1215,7 @@
       if (addStaffError) addStaffError.textContent = 'Password must be at least 8 characters.';
       return;
     }
+    setFormSubmitting(addStaffForm, true, 'Creating…');
     try {
       await api('/api/users', 'POST', { name, username, password, role: 'staff' });
       addStaffForm.reset();
@@ -1148,6 +1225,8 @@
       loadStaffList();
     } catch (err) {
       if (addStaffError) addStaffError.textContent = err.message;
+    } finally {
+      setFormSubmitting(addStaffForm, false);
     }
   });
 

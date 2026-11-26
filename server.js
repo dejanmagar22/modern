@@ -111,6 +111,80 @@ setInterval(() => {
   }
 }, 60 * 1000).unref();
 
+/* ---------- Idempotency & Rapid-Burst Deduplication ---------- */
+// Prevents duplicate customer/prescription records from double-clicks, Enter-key repeats,
+// or flaky network retries while still allowing family members to share a mobile number.
+const IDEM_TTL_MS = 5 * 60 * 1000;      // 5 min cache for explicit X-Idempotency-Key
+const BURST_TTL_MS = 15 * 1000;         // 15 sec fallback dedup for identical payloads without key
+const IDEM_MAX_ENTRIES = 500;
+const idempotencyCache = new Map();     // cacheKey -> { promise?, status?, body?, expiresAt }
+
+function readIdempotencyKey(req) {
+  const raw = req?.headers?.['x-idempotency-key'];
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (trimmed.length < 8 || trimmed.length > 128 || !/^[\x21-\x7E]+$/.test(trimmed)) return '';
+  return trimmed;
+}
+
+function pruneIdempotencyCache(now = Date.now()) {
+  for (const [k, v] of idempotencyCache) {
+    if (!v.promise && v.expiresAt <= now) idempotencyCache.delete(k);
+  }
+  while (idempotencyCache.size > IDEM_MAX_ENTRIES) {
+    const oldestKey = idempotencyCache.keys().next().value;
+    if (!oldestKey) break;
+    idempotencyCache.delete(oldestKey);
+  }
+}
+
+setInterval(() => pruneIdempotencyCache(), 60 * 1000).unref();
+
+async function runIdempotent(req, userId, scope, payloadObj, fn) {
+  const now = Date.now();
+  const explicitKey = readIdempotencyKey(req);
+  const fpHash = crypto.createHash('sha256').update(JSON.stringify(payloadObj)).digest('hex').slice(0, 24);
+  const keys = [];
+  if (explicitKey) keys.push({ key: `k:${userId}:${scope}:${explicitKey}`, ttl: IDEM_TTL_MS });
+  keys.push({ key: `b:${userId}:${scope}:${fpHash}`, ttl: BURST_TTL_MS });
+
+  // Check for an in-flight promise or unexpired cached result on any matching key
+  for (const { key } of keys) {
+    const existing = idempotencyCache.get(key);
+    if (!existing) continue;
+    if (existing.promise) {
+      const result = await existing.promise;
+      return { ...result, replayed: true };
+    }
+    if (existing.expiresAt > now) {
+      return { status: existing.status, body: existing.body, replayed: true };
+    }
+    idempotencyCache.delete(key);
+  }
+
+  pruneIdempotencyCache(now);
+  const promise = Promise.resolve().then(fn);
+  for (const { key, ttl } of keys) {
+    idempotencyCache.set(key, { promise, expiresAt: now + ttl });
+  }
+
+  try {
+    const result = await promise;
+    const doneAt = Date.now();
+    for (const { key, ttl } of keys) {
+      idempotencyCache.set(key, { status: result.status, body: result.body, expiresAt: doneAt + ttl });
+    }
+    return { ...result, replayed: false };
+  } catch (err) {
+    // Never cache errors so the user can fix validation issues or retry transient failures
+    for (const { key } of keys) {
+      const cur = idempotencyCache.get(key);
+      if (cur && cur.promise === promise) idempotencyCache.delete(key);
+    }
+    throw err;
+  }
+}
+
 const db = new DatabaseSync(path.join(DB_DIR, 'optical.db'));
 db.exec(`
   PRAGMA foreign_keys = ON;
@@ -877,17 +951,21 @@ async function api(req, res, url) {
   // POST /api/customers
   if (parts[0] === 'customers' && parts.length === 1 && method === 'POST') {
     const c = cleanCustomer(body);
-    if (USE_SUPABASE) {
-      const inserted = await sbFetch('/customers', {
-        method: 'POST',
-        headers: { 'Prefer': 'return=representation' },
-        body: JSON.stringify(c)
-      });
-      return send(res, 201, withCode(inserted[0]));
-    }
-    const r = db.prepare('INSERT INTO customers (name, age, gender, mobile, email, address) VALUES (?,?,?,?,?,?)')
-      .run(c.name, c.age, c.gender, c.mobile, c.email, c.address);
-    return send(res, 201, withCode(db.prepare('SELECT * FROM customers WHERE id=?').get(r.lastInsertRowid)));
+    const out = await runIdempotent(req, currentUser.id, 'create_customer', c, async () => {
+      if (USE_SUPABASE) {
+        const inserted = await sbFetch('/customers', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=representation' },
+          body: JSON.stringify(c)
+        });
+        return { status: 201, body: withCode(inserted[0]) };
+      }
+      const r = db.prepare('INSERT INTO customers (name, age, gender, mobile, email, address) VALUES (?,?,?,?,?,?)')
+        .run(c.name, c.age, c.gender, c.mobile, c.email, c.address);
+      return { status: 201, body: withCode(db.prepare('SELECT * FROM customers WHERE id=?').get(r.lastInsertRowid)) };
+    });
+    if (out.replayed) res.setHeader('X-Idempotent-Replayed', 'true');
+    return send(res, out.status, out.body);
   }
   // /api/customers/:id
   if (parts[0] === 'customers' && parts.length === 2) {
@@ -942,20 +1020,24 @@ async function api(req, res, url) {
   if (parts[0] === 'customers' && parts[2] === 'prescriptions' && method === 'POST') {
     const id = parseId(parts[1], 'customer ID');
     const rx = cleanRx(body);
-    if (USE_SUPABASE) {
-      const custs = await sbFetch(`/customers?id=eq.${id}&select=id`);
-      if (!custs || !custs.length) throw new HttpError(404, 'Customer not found.');
-      const inserted = await sbFetch('/prescriptions', {
-        method: 'POST',
-        headers: { 'Prefer': 'return=representation' },
-        body: JSON.stringify({ customer_id: id, ...rx })
-      });
-      return send(res, 201, inserted[0]);
-    }
-    if (!db.prepare('SELECT 1 FROM customers WHERE id=?').get(id)) throw new HttpError(404, 'Customer not found.');
-    const r = db.prepare(`INSERT INTO prescriptions (customer_id, ${RX_COLS.join(',')}) VALUES (?, ${RX_COLS.map(() => '?').join(',')})`)
-      .run(id, ...RX_COLS.map((k) => rx[k]));
-    return send(res, 201, db.prepare('SELECT * FROM prescriptions WHERE id=?').get(r.lastInsertRowid));
+    const out = await runIdempotent(req, currentUser.id, `create_rx:${id}`, rx, async () => {
+      if (USE_SUPABASE) {
+        const custs = await sbFetch(`/customers?id=eq.${id}&select=id`);
+        if (!custs || !custs.length) throw new HttpError(404, 'Customer not found.');
+        const inserted = await sbFetch('/prescriptions', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=representation' },
+          body: JSON.stringify({ customer_id: id, ...rx })
+        });
+        return { status: 201, body: inserted[0] };
+      }
+      if (!db.prepare('SELECT 1 FROM customers WHERE id=?').get(id)) throw new HttpError(404, 'Customer not found.');
+      const r = db.prepare(`INSERT INTO prescriptions (customer_id, ${RX_COLS.join(',')}) VALUES (?, ${RX_COLS.map(() => '?').join(',')})`)
+        .run(id, ...RX_COLS.map((k) => rx[k]));
+      return { status: 201, body: db.prepare('SELECT * FROM prescriptions WHERE id=?').get(r.lastInsertRowid) };
+    });
+    if (out.replayed) res.setHeader('X-Idempotent-Replayed', 'true');
+    return send(res, out.status, out.body);
   }
   // PUT/DELETE /api/prescriptions/:id
   if (parts[0] === 'prescriptions' && parts.length === 2) {
@@ -1579,5 +1661,6 @@ module.exports = {
   csvCell,
   parseId,
   hashPassword,
-  verifyPassword
+  verifyPassword,
+  runIdempotent
 };

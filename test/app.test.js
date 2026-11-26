@@ -13,7 +13,8 @@ const {
   csvCell,
   parseId,
   hashPassword,
-  verifyPassword
+  verifyPassword,
+  runIdempotent
 } = require('../server.js');
 
 test('cleanPower and cleanAxis validations', () => {
@@ -234,4 +235,79 @@ test('Showcase allows updating frame text while retaining existing image', async
   assert.equal(updated.details, 'Very good quality.');
   assert.equal(updated.image_url, origImage);
 });
+
+test('runIdempotent deduplicates 5 concurrent requests with the same X-Idempotency-Key', async () => {
+  let executions = 0;
+  const req = { headers: { 'x-idempotency-key': 'idem-test-concurrent-001' } };
+  const payload = { name: 'Aarav Shrestha', mobile: '9800001111' };
+
+  const results = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      runIdempotent(req, 1, 'create_customer', payload, async () => {
+        executions += 1;
+        await new Promise((r) => setTimeout(r, 40));
+        return { status: 201, body: { id: 999, ...payload } };
+      })
+    )
+  );
+
+  assert.equal(executions, 1, 'Underlying DB insert must execute strictly once');
+  for (const r of results) {
+    assert.equal(r.status, 201);
+    assert.equal(r.body.id, 999);
+  }
+  assert.equal(results.filter((r) => !r.replayed).length, 1);
+  assert.equal(results.filter((r) => r.replayed).length, 4);
+});
+
+test('runIdempotent deduplicates rapid identical bursts while allowing family members on same mobile', async () => {
+  let executions = 0;
+  const noKeyReq = { headers: {} };
+  const father = { name: 'Sunil Shakya', mobile: '9802070265' };
+  const daughter = { name: 'Aayushi Shakya', mobile: '9802070265' };
+
+  const [r1, r2, r3] = await Promise.all([
+    runIdempotent(noKeyReq, 2, 'create_customer', father, async () => {
+      executions += 1;
+      await new Promise((r) => setTimeout(r, 25));
+      return { status: 201, body: { id: 101, ...father } };
+    }),
+    runIdempotent(noKeyReq, 2, 'create_customer', father, async () => {
+      executions += 1;
+      return { status: 201, body: { id: 102, ...father } };
+    }),
+    runIdempotent(noKeyReq, 2, 'create_customer', daughter, async () => {
+      executions += 1;
+      return { status: 201, body: { id: 103, ...daughter } };
+    })
+  ]);
+
+  assert.equal(executions, 2, 'Identical burst deduplicates while distinct family member succeeds');
+  assert.equal(r1.body.id, r2.body.id);
+  assert.notEqual(r1.body.id, r3.body.id);
+});
+
+test('runIdempotent evicts failed attempts so retries can succeed', async () => {
+  let attempts = 0;
+  const req = { headers: { 'x-idempotency-key': 'idem-test-retry-after-fail-001' } };
+  const payload = { name: 'Retry Patient', mobile: '9800002222' };
+
+  await assert.rejects(() =>
+    runIdempotent(req, 3, 'create_customer', payload, async () => {
+      attempts += 1;
+      throw new Error('Transient DB error');
+    }),
+    /Transient DB error/
+  );
+
+  const ok = await runIdempotent(req, 3, 'create_customer', payload, async () => {
+    attempts += 1;
+    return { status: 201, body: { id: 505, ...payload } };
+  });
+
+  assert.equal(attempts, 2);
+  assert.equal(ok.body.id, 505);
+  assert.equal(ok.replayed, false);
+});
+
 
