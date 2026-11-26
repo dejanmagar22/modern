@@ -383,7 +383,7 @@
 
   /* ---------- modals ---------- */
   const openModal = (m) => { m.classList.remove('hidden'); m.classList.add('flex'); };
-  const closeModal = (m) => { m.classList.add('hidden'); m.classList.remove('flex'); };
+  const closeModal = (m) => { if (!m) return; m.classList.add('hidden'); m.classList.remove('flex'); m.style.display = ''; };
 
   function fillSelects() {
     const build = (min, max, blank) => {

@@ -22,4 +22,10 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 supabase_config.js
-supabase_config.js
+
+# Local deploy scratch & Playwright artifacts
+hf_deploy/
+hf_static/
+playwright-report/
+test-results/
+blob-report/

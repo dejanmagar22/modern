@@ -8,9 +8,14 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report",
     "prod": "node server.js"
   },
   "engines": {
     "node": ">=22.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }
