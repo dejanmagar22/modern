@@ -1550,6 +1550,7 @@ const PUBLIC_FILES = new Set(['/index.html', '/portal.html', '/portal.js']);
 
 function serveStatic(res, pathname) {
   if (pathname === '/') pathname = '/index.html';
+  if (pathname === '/favicon.ico') pathname = '/assets/favicon-48.png';
   // Friendly shortcuts without .html: /portal, /login, /admin, /staff
   if (['/portal', '/login', '/admin', '/staff'].includes(pathname.toLowerCase())) {
     pathname = '/portal.html';
